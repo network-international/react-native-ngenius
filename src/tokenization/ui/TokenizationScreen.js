@@ -32,6 +32,30 @@ const ErrorBanner = ({ styles, testID, children }) => (
   </View>
 );
 
+const McpCurrencyPreview = ({ configuration, selection, onSelect, disabled, styles }) => {
+  const now = Date.now();
+  return (
+    <View style={styles.savedSection} testID="tokenization-mcp-preview">
+      <Text style={styles.sectionTitle}>Offline currency selection preview</Text>
+      {selection.status === 'expired' || selection.status === 'mismatch' ? (
+        <Text style={styles.importFeedback} accessibilityLiveRegion="polite">Choose an available test currency.</Text>
+      ) : null}
+      {configuration.quotes.map(({ currency, expiresAt }) => {
+        const selected = selection.currency === currency;
+        const inactive = disabled || expiresAt <= now;
+        return (
+          <Pressable key={currency} testID={`tokenization-mcp-${currency}`} accessibilityRole="radio"
+            accessibilityState={{ checked: selected, disabled: inactive }} disabled={inactive}
+            style={[styles.savedRow, selected && styles.savedRowSelected, inactive && styles.savedRowDisabled]}
+            onPress={() => onSelect(currency)}>
+            <Text style={styles.returnLabel}>{currency}</Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+};
+
 const TokenizationScreen = ({
   theme,
   language,
@@ -40,6 +64,8 @@ const TokenizationScreen = ({
   status,
   errorMessage,
   savedTokens,
+  mcpSelection,
+  onSelectMcpCurrency,
   onRetrySavedTokens,
   selectedTokenRef,
   onSelectToken,
@@ -182,6 +208,10 @@ const TokenizationScreen = ({
           </>
         ) : showMethods ? (
           <>
+            {savedTokens?.mcp?.status === 'available' && mcpSelection && typeof onSelectMcpCurrency === 'function' ? (
+              <McpCurrencyPreview configuration={savedTokens.mcp} selection={mcpSelection}
+                onSelect={onSelectMcpCurrency} disabled={payDisabled} styles={styles} />
+            ) : null}
             {showActionError ? (
               <ErrorBanner styles={styles} testID={selectionStatus === 'failed' ? 'selection-inline-error' : 'tokenization-inline-error'}>
                 {errorMessage || selectionError || labels.selectionError || t(language,

@@ -16,6 +16,7 @@ const renderer = require('react-test-renderer');
 const { act } = renderer;
 const { Alert } = require('react-native');
 const sdk = require('@network-international/react-native-ngenius');
+const { mcpConfigurationLoaderFor } = require('../mcpConfiguration');
 const { default: QA, previewTransport } = require('../../../SimpleIntegration/src/tokenization-qa');
 let tree;
 const byId = testID => tree.root.findByProps({ testID }).props;
@@ -99,6 +100,7 @@ it('drives the offline session preview and closes after confirmed selection', as
   press('qa-open-tokenization');
   const screen = tree.root.findByType('NgeniusTokenization');
   expect(screen.props.sessionRef).toBe('preview-session');
+  expect(mcpConfigurationLoaderFor(screen.props.tokenizationClient)).toBeUndefined();
   const { transport } = sdk.createTokenizationClient.mock.calls.find(([options]) => options.transport)[0];
   await expect(transport({ method: 'POST' })).rejects.toThrow('Unsupported preview operation');
   const list = await transport({ method: 'GET' });
@@ -114,6 +116,24 @@ it('drives the offline session preview and closes after confirmed selection', as
   await expect(transport({ method: 'PUT' })).resolves.toEqual({ status: 204 });
   act(() => screen.props.onResult({ statusCode: 200, message: 'Payment method selected.', sessionID: 'preview-session' }));
   expect(tree.root.findAllByType('NgeniusTokenization')).toHaveLength(0);
+});
+
+it('attaches synthetic MCP quotes only to the currency preview client', async () => {
+  act(() => { tree = renderer.create(React.createElement(QA)); });
+  act(() => byId('qa-preview').onValueChange(true));
+  const scenarioLabel = () => tree.root.findByProps({ testID: 'qa-preview-scenario' }).findByType('Text').props.children.join('');
+  for (let attempt = 0; attempt < 12 && !scenarioLabel().includes('MCP currency selection'); attempt++) {
+    press('qa-preview-scenario');
+  }
+  expect(scenarioLabel()).toContain('MCP currency selection');
+  continueToMerchant();
+  press('qa-open-tokenization');
+  const { tokenizationClient } = tree.root.findByType('NgeniusTokenization').props;
+  const load = mcpConfigurationLoaderFor(tokenizationClient);
+  await expect(load()).resolves.toMatchObject({
+    enabled: true,
+    quotes: [{ currency: 'USD', expiresAt: expect.any(Number) }, { currency: 'EUR', expiresAt: expect.any(Number) }],
+  });
 });
 
 it('sets presentation, branding and optional checkout return in the preview', () => {

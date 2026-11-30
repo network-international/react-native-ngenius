@@ -19,6 +19,7 @@ import {
   createTokenizationClient,
 } from '@network-international/react-native-ngenius';
 const { registerCardContext } = require('../../src/tokenization/cardContext');
+const { registerMcpConfigurationLoader } = require('../../src/tokenization/mcpConfiguration');
 
 const PREVIEW_SESSION_REF = 'preview-session';
 const PREVIEW_BASE = 'https://offline-preview.invalid';
@@ -72,6 +73,7 @@ const PREVIEW_SCENARIOS = [
   { id: 'cardForm', label: 'Native card form · preview only' },
   { id: 'cardFormUnmasked', label: 'Native card form · visible test number' },
   { id: 'legacySession', label: 'Legacy top-level Get Session fields' },
+  { id: 'mcpCurrency', label: 'MCP currency selection · offline mock' },
 ];
 const NATIVE_CARD_PREVIEW_SCENARIOS = ['cardForm', 'cardFormUnmasked'];
 const EMPTY_PREVIEW_SCENARIOS = [
@@ -242,7 +244,7 @@ const installPreviewCard = scenario => {
   if (!bridge || !DeviceEventEmitter?.emit) {
     return undefined;
   }
-  if (NATIVE_CARD_PREVIEW_SCENARIOS.includes(scenario)) {
+  if (NATIVE_CARD_PREVIEW_SCENARIOS.includes(scenario) || scenario === 'mcpCurrency') {
     const originalPresent = bridge.presentTokenizationCard;
     const originalSubmit = bridge.submitTokenizationCard;
     let submittedRequest;
@@ -408,6 +410,12 @@ export default function TokenizationQA() {
       getAccessToken: async () => 'offline-preview-only',
       transport: previewTransport(scenario.id),
     });
+    if (scenario.id === 'mcpCurrency') {
+      registerMcpConfigurationLoader(fixture, async () => ({
+        enabled: true,
+        quotes: ['USD', 'EUR'].map(currency => ({ currency, expiresAt: Date.now() + 120000 })),
+      }));
+    }
     return registerCardContext(fixture, {
       prepareRequest: async () => ({
         url: `${PREVIEW_BASE}${PREVIEW_PATH}/cards`,
