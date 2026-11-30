@@ -189,7 +189,7 @@ Language resolves from supported `language`, then
 The shopper selects an existing token and taps **Pay**, or completes the native Card form and taps
 **Pay** there. For a new method, the SDK verifies that the Add response identifies one new eligible
 token by comparing the complete before and after lists. It submits
-`PUT /api/outlets/{outletRef}/payment-tokenization-sessions/{sessionRef}/selected-token`
+`PUT /api/outlets/{outletRef}/payment-tokenization-sessions/{sessionRef}/selected-payment-data`
 with `{ tokenRef }` and shows progress while it waits for acknowledgement. For both new and
 saved cards, the SDK closes and reports the result as soon as the selection is acknowledged,
 with no separate success screen. Payment itself happens later through the merchant backend.
