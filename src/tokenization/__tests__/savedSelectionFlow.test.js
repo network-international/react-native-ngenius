@@ -54,14 +54,14 @@ const modal = () => tree.root.findByType('Modal').props;
 const defaultClient = () => ({
   createSession: jest.fn(),
   supportsAddWallet: true,
-  getSession: jest.fn().mockResolvedValue({ tokens: [card, other], tncUrl: 'https://merchant.test/terms' }),
+  getSession: jest.fn().mockResolvedValue({ tokens: [card, other], tncUrl: 'https://merchant.test/terms', showFinalScreen: false }),
   selectToken: jest.fn().mockResolvedValue({ status: 'SELECTED' }),
   addWallet: jest.fn(),
 });
 const open = async (extra = {}) => {
   props = {
     visible: true, outletRef: 'outlet', sessionRef: 'session-1', order: { action: 'VERIFY' },
-    tokenizationClient: defaultClient(), skipConsent: true,
+    tokenizationClient: defaultClient(),
     onSelectionComplete: jest.fn(), onSelectSavedToken: jest.fn(),
     onSuccess: jest.fn(), onError: jest.fn(), onCancel: jest.fn(), onResult: jest.fn(), ...extra,
   };
@@ -165,6 +165,9 @@ it('selects only the newly verified Card in the same session and closes after co
   expect(screen().selectionStatus).toBe('submitting');
   expect(modal().visible).toBe(true);
   await act(async () => { acknowledgement.resolve({ status: 'SELECTED' }); await flush(); });
+  expect(screen().selectionStatus).toBe('confirmed');
+  expect(props.onResult).not.toHaveBeenCalled();
+  await advance(1500);
   expect(modal().visible).toBe(false);
   expect(jest.getTimerCount()).toBe(0);
   expect(props.onResult).toHaveBeenCalledWith({
@@ -332,7 +335,7 @@ it('keeps real adapter selection failure open without exposing response bodies',
   expect(screen().selectionStatus).toBe('failed');
   expect(modal().visible).toBe(true);
   expect(transport.mock.calls.map(([request]) => [request.method, request.url])).toEqual([
-    ['GET', 'https://tokenization.test/api/outlets/outlet/payment-tokenization-sessions/session-1?consentOff=true'],
+    ['GET', 'https://tokenization.test/api/outlets/outlet/payment-tokenization-sessions/session-1'],
     ['PUT', 'https://tokenization.test/api/outlets/outlet/payment-tokenization-sessions/session-1/selected-payment-data'],
   ]);
   expect(provider).toHaveBeenCalledTimes(2);
@@ -505,7 +508,7 @@ it('ignores a late Get result after a same-outlet session change', async () => {
   await act(async () => { first.resolve({ tokens: [card] }); await flush(); });
 
   expect(screen().savedTokens.tokens).toEqual([other]);
-  expect(client.getSession).toHaveBeenLastCalledWith({ outletRef: 'outlet', sessionRef: 'session-2', skipConsent: true });
+  expect(client.getSession).toHaveBeenLastCalledWith({ outletRef: 'outlet', sessionRef: 'session-2' });
   await confirm();
   expect(client.selectToken).toHaveBeenCalledWith({ outletRef: 'outlet', sessionRef: 'session-2', tokenRef: other.tokenRef });
 });
@@ -599,7 +602,7 @@ it('opens a fresh checkout with a replacement client after an initialization fai
 
   await update({ visible: false, tokenizationClient: replacement });
   await update({ visible: true });
-  const request = { outletRef: 'outlet', sessionRef: 'session-1', skipConsent: true };
+  const request = { outletRef: 'outlet', sessionRef: 'session-1' };
   expect(expired.getSession).toHaveBeenCalledTimes(1);
   expect(expired.getSession).toHaveBeenCalledWith(request);
   expect(replacement.getSession).toHaveBeenCalledTimes(1);
@@ -623,7 +626,7 @@ it('keeps the bound client and session when retrying a refresh after a successfu
   await act(async () => { screen().onRetrySavedTokens(); await flush(); });
 
   expect(client.getSession).toHaveBeenCalledTimes(3);
-  expect(client.getSession).toHaveBeenLastCalledWith({ outletRef: 'outlet', sessionRef: 'session-1', skipConsent: true });
+  expect(client.getSession).toHaveBeenLastCalledWith({ outletRef: 'outlet', sessionRef: 'session-1' });
   expect(screen().savedTokens.tokens).toEqual([other]);
   await act(async () => { await screen().onSelectMethod('CARD'); });
   expect(startNativeCardTokenization).toHaveBeenCalledWith(expect.objectContaining({
@@ -635,8 +638,10 @@ it('keeps the bound client and session when retrying a refresh after a successfu
   expect(replacement.selectToken).not.toHaveBeenCalled();
 });
 
-it.each(['PRIVATE_INVALID_VALUE', null, NaN])('blocks an invalid explicit tokenType before native entry (%p)', async tokenType => {
-  await open({ modeConfig: { tokenType } });
+it.each(['PRIVATE_INVALID_VALUE', null, NaN])('blocks an invalid Get Session usageType before native entry (%p)', async tokenType => {
+  const client = defaultClient();
+  client.getSession.mockResolvedValue({ tokens: [], usageType: tokenType });
+  await open({ tokenizationClient: client });
   await act(async () => { screen().onSelectMethod('CARD'); await flush(); });
   expect(startNativeCardTokenization).not.toHaveBeenCalled();
   expect(props.onError).toHaveBeenCalledWith(expect.objectContaining({ code: 'INVALID_USAGE_TYPE' }));
@@ -645,11 +650,11 @@ it.each(['PRIVATE_INVALID_VALUE', null, NaN])('blocks an invalid explicit tokenT
 
 it('uses the explicit ONCE_OFF type for Card Pay and confirms the new card', async () => {
   const client = defaultClient();
-  client.getSession.mockResolvedValue({ tokens: [] });
+  client.getSession.mockResolvedValue({ tokens: [], usageType: UsageType.ONCE_OFF, showFinalScreen: false });
   startNativeCardTokenization.mockReturnValue({
     promise: Promise.resolve({ state: 'SUCCESS', updatedTokenList: { tokens: [card] } }), cancel: jest.fn(),
   });
-  await open({ tokenizationClient: client, modeConfig: { tokenType: UsageType.ONCE_OFF } });
+  await open({ tokenizationClient: client });
   await act(async () => { screen().onSelectMethod('CARD'); await flush(); });
   expect(startNativeCardTokenization).toHaveBeenCalledWith(expect.objectContaining({
     sessionRef: 'session-1', usageType: UsageType.ONCE_OFF,
@@ -684,6 +689,8 @@ it('keeps a new Card open with a recoverable error when selected-token fails aft
   act(() => screen().onSelectToken(card.tokenRef));
   await confirm();
   expect(client.getSession).toHaveBeenCalledTimes(1);
+  expect(screen().selectionStatus).toBe('confirmed');
+  await advance(1500);
   expect(modal().visible).toBe(false);
   expect(props.onSelectionComplete).toHaveBeenCalledTimes(1);
 });
@@ -754,7 +761,7 @@ it.each([
   expect(props.onError).not.toHaveBeenCalled();
 });
 
-it.each(['ios', 'android'])('adds and explicitly selects a card with empty session paymentMethods on %s', async platform => {
+it.each(['ios', 'android'])('automatically selects a new card with empty session paymentMethods on %s', async platform => {
   const { Platform } = require('react-native');
   const originalPlatform = Platform.OS;
   Platform.OS = platform;
@@ -763,7 +770,7 @@ it.each(['ios', 'android'])('adds and explicitly selects a card with empty sessi
       baseUrl: 'https://paypage.example',
       getAccessToken: async () => 'test-token',
       transport: async () => ({ status: 200, text: JSON.stringify({
-        advisedTokens: [], paymentMethods: {},
+        advisedTokens: [], paymentMethods: {}, usageType: 'ONCE_OFF', showFinalScreen: false,
         orderDetails: { action: 'AUTH', amount: { currencyCode: 'AED', value: 1500 } },
       }) }),
     });
@@ -779,17 +786,15 @@ it.each(['ios', 'android'])('adds and explicitly selects a card with empty sessi
       sessionRef: 'session-1',
       usageType: UsageType.ONCE_OFF,
       presentation: expect.objectContaining({
-        acceptedSchemes: [], labels: expect.objectContaining({ title: 'Add new card', submit: 'Add Card' }),
+        acceptedSchemes: [], labels: expect.objectContaining({ title: 'Pay by card', submit: 'Pay' }),
       }),
     }));
     await act(async () => { creation.resolve({ state: 'SUCCESS', updatedTokenList: { tokens: [card] } }); await flush(); });
     expect(screen().savedTokens.tokens).toEqual([card]);
     expect(screen().methods).toEqual(['CARD']);
     expect(screen().selectedTokenRef).toBeNull();
-    expect(client.selectToken).not.toHaveBeenCalled();
-    expect(props.onResult).not.toHaveBeenCalled();
-    act(() => screen().onSelectToken(card.tokenRef));
-    await confirm();
+    // The native Pay action has already chosen this card. No second list action.
+    expect(client.selectToken).toHaveBeenCalledTimes(1);
     expect(client.selectToken).toHaveBeenCalledWith({ outletRef: 'outlet', sessionRef: 'session-1', tokenRef: card.tokenRef });
     expect(props.onResult).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 200, sessionID: 'session-1' }));
   } finally {
@@ -808,7 +813,7 @@ it.each([
     const acknowledgement = deferred();
     const transport = jest.fn(request => {
       if (request.method === 'GET') return Promise.resolve({ status: 200, text: JSON.stringify({
-        advisedTokens: [card], paymentMethods: {},
+        advisedTokens: [card], paymentMethods: {}, usageType: 'ONCE_OFF', showFinalScreen: false,
         orderDetails: { action: 'AUTH', amount: { currencyCode: 'AED', value: 1500 } },
       }) });
       if (request.method === 'PUT') return acknowledgement.promise;
@@ -938,42 +943,19 @@ it.each([
   }));
 });
 
-it('adds two cards in one session and only confirms the card the shopper chooses to pay with', async () => {
+it('ignores removed business init options and selects the new card automatically', async () => {
   const client = defaultClient();
-  client.getSession.mockResolvedValue({ tokens: [] });
-  for (const tokens of [[card], [card, other]]) {
-    startNativeCardTokenization.mockReturnValueOnce({
-      promise: Promise.resolve({ state: 'SUCCESS', updatedTokenList: { tokens } }),
-      cancel: jest.fn(),
-    });
-  }
-  await open({ tokenizationClient: client, modeConfig: { addCardsBeforePay: true, tokenType: UsageType.ONCE_OFF } });
-  for (const tokens of [[card], [card, other]]) {
-    await act(async () => { await screen().onSelectMethod('CARD'); await flush(); });
-    expect(screen().savedTokens.tokens).toEqual(tokens);
-    expect(screen().selectedTokenRef).toBeNull();
-    expect(modal().visible).toBe(true);
-    expect(client.selectToken).not.toHaveBeenCalled();
-    expect(props.onResult).not.toHaveBeenCalled();
-  }
-  expect(startNativeCardTokenization).toHaveBeenCalledTimes(2);
-  for (const [request] of startNativeCardTokenization.mock.calls) {
-    expect(request).toMatchObject({
-      sessionRef: 'session-1',
-      usageType: UsageType.ONCE_OFF,
-      presentation: { labels: { title: 'Add new card', submit: 'Add Card' } },
-    });
-  }
-  expect(client.getSession).toHaveBeenCalledTimes(1);
-  act(() => screen().onSelectToken(other.tokenRef));
-  expect(client.selectToken).not.toHaveBeenCalled();
-  await confirm();
-  expect(client.selectToken).toHaveBeenCalledTimes(1);
-  expect(client.selectToken).toHaveBeenCalledWith({
-    outletRef: 'outlet', sessionRef: 'session-1', tokenRef: other.tokenRef,
+  client.getSession.mockResolvedValue({ tokens: [], showFinalScreen: false, usageType: 'ONCE_OFF' });
+  startNativeCardTokenization.mockReturnValue({
+    promise: Promise.resolve({ state: 'SUCCESS', updatedTokenList: { tokens: [card] } }), cancel: jest.fn(),
   });
-  expect(modal().visible).toBe(false);
-  expect(props.onResult).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 200, sessionID: 'session-1' }));
+  await open({ tokenizationClient: client, skipConsent: true, modeConfig: { addCardsBeforePay: true, tokenType: 'PERMANENT' } });
+  await act(async () => { await screen().onSelectMethod('CARD'); await flush(); });
+  expect(startNativeCardTokenization.mock.calls[0][0]).toMatchObject({ usageType: 'ONCE_OFF',
+    presentation: { labels: { title: 'Pay by card', submit: 'Pay' } } });
+  expect(startNativeCardTokenization.mock.calls[0][0].getConsentData().status).toBe('COLLECTED');
+  expect(client.selectToken).toHaveBeenCalledWith({ outletRef: 'outlet', sessionRef: 'session-1', tokenRef: card.tokenRef });
+  expect(props.onResult).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 200 }));
 });
 
 it('returns to the chooser with a safe failure instead of showing or confirming a failed card', async () => {
@@ -1185,4 +1167,112 @@ it('checks explicit Apple networks before offering tokenization and does not bro
     native.isApplePaySupported.mockResolvedValue(false);
     isApplePayTokenizationSupported.mockResolvedValue(false);
   }
+});
+
+
+it.each(['ios', 'android'])('shows default confirmation only after acknowledgement, then returns exactly one 200 on %s', async platform => {
+  const { Platform } = require('react-native');
+  const previous = Platform.OS;
+  Platform.OS = platform;
+  try {
+    const client = defaultClient();
+    const acknowledgement = deferred();
+    client.getSession.mockResolvedValue({ tokens: [card] }); // agreed defaults
+    client.selectToken.mockReturnValue(acknowledgement.promise);
+    await open({ tokenizationClient: client });
+    await confirm();
+    await advance(5000);
+    expect(screen().selectionStatus).toBe('submitting');
+    expect(props.onResult).not.toHaveBeenCalled();
+    await act(async () => { acknowledgement.resolve({ status: 'SELECTED' }); await flush(); });
+    expect(screen().selectionStatus).toBe('confirmed');
+    expect(modal().visible).toBe(true);
+    await act(async () => { screen().onCancel('swipe'); screen().onConfirmSavedToken(card.tokenRef); await flush(); });
+    expect(client.selectToken).toHaveBeenCalledTimes(1);
+    await advance(1499);
+    expect(props.onResult).not.toHaveBeenCalled();
+    await advance(1);
+    expect(modal().visible).toBe(false);
+    expect(props.onResult).toHaveBeenCalledTimes(1);
+    expect(props.onResult).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 200, sessionID: 'session-1' }));
+    expect(props.onCancel).not.toHaveBeenCalled();
+  } finally { Platform.OS = previous; }
+});
+
+it.each(['close', 'unmount', 'outlet change', 'session change'])('preserves the acknowledged result and cancels the confirmation timer on %s', async boundary => {
+  const client = defaultClient();
+  client.getSession.mockResolvedValue({ tokens: [card] });
+  await open({ tokenizationClient: client });
+  await confirm();
+  expect(screen().selectionStatus).toBe('confirmed');
+  await invalidate(boundary);
+  await advance(3000);
+  expect(props.onResult).toHaveBeenCalledTimes(1);
+  expect(props.onResult).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 200, sessionID: 'session-1' }));
+  expect(props.onCancel).not.toHaveBeenCalled();
+});
+
+it.each([
+  ['ios', true, false], ['ios', false, true], ['android', true, false], ['android', false, true],
+])('uses server showCardNumber=%s/%s instead of a conflicting legacy mask flag', async (platform, showCardNumber, masked) => {
+  const { Platform } = require('react-native');
+  const previous = Platform.OS;
+  Platform.OS = platform;
+  try {
+    const client = defaultClient();
+    client.getSession.mockResolvedValue({ tokens: [], maskPaymentInfo: !masked, showCardNumber });
+    startNativeCardTokenization.mockReturnValue({ promise: new Promise(() => {}), cancel: jest.fn() });
+    await open({ tokenizationClient: client, modeConfig: { screenLayout: 'half', blur: 'off' } });
+    await act(async () => { screen().onSelectMethod('CARD'); await flush(); });
+    expect(startNativeCardTokenization.mock.calls[0][0].presentation).toMatchObject({ mode: 'bottomSheet', maskPaymentInfo: masked });
+    expect(tree.root.findByType('TokenizationPresentation').props.modeConfig.backdropBlur).toBe(false);
+  } finally { Platform.OS = previous; }
+});
+
+it.each([
+  ['ios', true], ['ios', false], ['android', true], ['android', false],
+])('uses the confirmed Get Session contract through native Card and selection on %s (show flags=%s)', async (platform, show) => {
+  const { Platform } = require('react-native');
+  const previous = Platform.OS;
+  Platform.OS = platform;
+  try {
+    const creation = deferred();
+    const acknowledgement = deferred();
+    const expectedUsageType = show ? 'PERMANENT' : 'ONCE_OFF';
+    const transport = jest.fn(request => {
+      if (request.method === 'GET') return Promise.resolve({ status: 200, text: JSON.stringify({
+        advisedTokens: [], tncUrl: 'https://merchant.test/terms', paymentMethods: { card: ['VISA'] },
+        showTermsAndConditions: show, showFinalScreen: show, showCardNumber: show,
+        usageType: expectedUsageType, isMcpSelected: show, offerOnly: ['VISA'],
+      }) });
+      if (request.method === 'PUT') return acknowledgement.promise;
+      throw new Error('Unexpected operation');
+    });
+    const client = createTokenizationClient({ baseUrl: 'https://session.test',
+      getAccessToken: async () => 'fixture-access-token', transport });
+    startNativeCardTokenization.mockReturnValue({ promise: creation.promise, cancel: jest.fn() });
+    await open({ tokenizationClient: client });
+    await act(async () => { screen().onSelectMethod('CARD'); await flush(); });
+    const capture = startNativeCardTokenization.mock.calls[0][0];
+    expect(capture.usageType).toBe(expectedUsageType);
+    expect(capture.presentation.maskPaymentInfo).toBe(!show);
+    expect(Boolean(capture.presentation.consent)).toBe(show);
+    expect(capture.getConsentData()).toMatchObject({ status: show ? 'COLLECTED' : 'NOT_COLLECTED' });
+    await act(async () => { creation.resolve({ state: 'SUCCESS', updatedTokenList: { tokens: [card] } }); await flush(); });
+    expect(screen().selectionStatus).toBe('submitting');
+    expect(props.onResult).not.toHaveBeenCalled();
+    const selection = transport.mock.calls.map(([request]) => request).find(request => request.method === 'PUT');
+    expect(selection.body).toEqual({ tokenRef: card.tokenRef }); // MCP enabled does not invent a currency choice
+    expect(selection.url).toBe('https://session.test/api/outlets/outlet/payment-tokenization-sessions/session-1/selected-payment-data');
+    await act(async () => { acknowledgement.resolve({ status: 204 }); await flush(); });
+    if (show) {
+      expect(screen().selectionStatus).toBe('confirmed');
+      expect(props.onResult).not.toHaveBeenCalled();
+      await advance(1500);
+    }
+    expect(modal().visible).toBe(false);
+    expect(props.onResult).toHaveBeenCalledTimes(1);
+    expect(props.onResult).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 200, sessionID: 'session-1' }));
+    expect(transport.mock.calls.map(([request]) => request.method)).toEqual(['GET', 'PUT']);
+  } finally { Platform.OS = previous; }
 });

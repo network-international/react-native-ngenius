@@ -193,7 +193,7 @@ describe('TokenizationClient', () => {
   });
 
   describe('getSession', () => {
-    it('uses the session path with the consent-off query and ignores unrelated fields', async () => {
+    it('uses the session path without allowing SDK arguments to change session policy', async () => {
       const client = createClient({ respond: () => jsonResponse(200, { tokens: [] }) });
       await client.getSession({
         sessionRef: SESSION,
@@ -205,7 +205,7 @@ describe('TokenizationClient', () => {
       expect(calls[0].method).toBe('GET');
       expect(calls[0].body).toBeUndefined();
       expect(calls[0].url).toBe(
-        `${BASE_URL}/api/outlets/outlet-1/payment-tokenization-sessions/session-1?consentOff=true`
+        `${BASE_URL}/api/outlets/outlet-1/payment-tokenization-sessions/session-1`
       );
     });
 
@@ -259,6 +259,9 @@ describe('TokenizationClient', () => {
         tncUrl: 'https://example.com/terms-and-conditions',
         paymentMethods: { card: ['VISA', 'MASTERCARD'], wallet: ['GOOGLE_PAY'] },
         isMcpSelected: false,
+        mcpEnabled: false,
+        sessionParams: { showTermsAndConditions: true, showFinalScreen: true, showCardNumber: true,
+          usageType: 'PERMANENT', mcpEnabled: false, offerOnly: [] },
         amount: orderDetails.amount,
         orderSummary: orderDetails.orderSummary,
       });
@@ -294,12 +297,17 @@ describe('TokenizationClient', () => {
       const getSession = body => createClient({ respond: () => jsonResponse(200, { advisedTokens: [], ...body }) })
         .getSession({ sessionRef: SESSION, outletRef: OUTLET });
 
-      it.each([true, false])('preserves the explicit MCP selection flag (%s) without inventing currency or eligibility', async isMcpSelected => {
-        await expect(getSession({ isMcpSelected })).resolves.toEqual({ tokens: [], isMcpSelected });
+      it.each([true, false])('maps wire isMcpSelected=%s to merchant MCP enablement without a selected currency', async isMcpSelected => {
+        await expect(getSession({ isMcpSelected })).resolves.toEqual({ tokens: [], isMcpSelected, mcpEnabled: isMcpSelected,
+          sessionParams: { showTermsAndConditions: true, showFinalScreen: true, showCardNumber: true,
+            usageType: 'PERMANENT', mcpEnabled: isMcpSelected, offerOnly: [] } });
       });
 
-      it.each([undefined, null, 'true', 'false', 0, 1, {}, []])('does not interpret a malformed MCP flag as selection (%j)', async isMcpSelected => {
-        await expect(getSession({ isMcpSelected })).resolves.toEqual({ tokens: [] });
+      it.each([undefined, null, 'true', 'false', 0, 1, {}, []])('does not enable MCP from a malformed flag (%j)', async isMcpSelected => {
+        const response = await getSession({ isMcpSelected });
+        expect(response).not.toHaveProperty('isMcpSelected');
+        expect(response.mcpEnabled).not.toBe(true);
+        expect(response.sessionParams?.mcpEnabled).not.toBe(true);
       });
 
       it('reads paymentMethods from the top level and ignores a nested orderDetails.paymentMethods', async () => {

@@ -1,4 +1,5 @@
 const { supportedTermsUrl } = require('../termsUrl');
+const { resolveSessionParams, hasSessionParams } = require('../sessionParams');
 const { REFERENCE_PATTERN } = require('./endpoints');
 
 const TOKEN_TYPES = ['CARD', 'WALLET'];
@@ -267,11 +268,15 @@ const copyOrderContext = (source, session) => {
 
 const parseTokenizationSession = value => {
   const session = parseSavedTokensResponse(value);
+  if (hasSessionParams(value)) {
+    session.sessionParams = resolveSessionParams(value);
+    session.mcpEnabled = session.sessionParams.mcpEnabled;
+  }
   const maskPaymentInfo = value.maskPaymentInfo ?? value.order?.merchantAttributes?.maskPaymentInfo;
   if (maskPaymentInfo === true || maskPaymentInfo === 'true') session.maskPaymentInfo = true;
   if (maskPaymentInfo === false || maskPaymentInfo === 'false') session.maskPaymentInfo = false;
-  // This is a selection flag, not MCP eligibility or a currency quote. Keep the
-  // backend value without inventing an enabled state or converted amount.
+  // Keep the wire alias for compatibility. It means merchant MCP enablement;
+  // selected currency, transaction eligibility and quotes are separate data.
   if (typeof value.isMcpSelected === 'boolean') session.isMcpSelected = value.isMcpSelected;
   if (value.paymentMethods !== undefined) session.paymentMethods = copyPaymentMethods(value.paymentMethods);
   // Amount and orderSummary come from orderDetails. Top-level amount and orderSummary

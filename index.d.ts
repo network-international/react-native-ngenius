@@ -184,23 +184,25 @@ export interface TokenizationTokenList {
  * without `orderDetails` fall back to the legacy top-level fields. `paymentMethods` is read from
  * the top level of the response.
  */
-export interface TokenizationSession extends TokenizationTokenList {
+export interface TokenizationSession extends TokenizationTokenList, TokenizationSessionParameters {
+  /** Normalized settings, including mcpEnabled derived from wire isMcpSelected. */
+  sessionParams?: TokenizationSessionParameters;
+  /** Transitional response container accepted until backend naming is finalized. */
+  additionalParams?: TokenizationSessionParameters;
   /**
    * Methods allowed by Get Session (top-level `paymentMethods`). When omitted, only the card form is offered.
    * When supplied, only listed methods are offered; an empty or missing list allows none.
    */
   paymentMethods?: { card?: string[]; wallet?: string[] };
-  /** When explicitly false, show the entered card number on the native form. */
+  /** Legacy fallback used when showCardNumber is absent; false or absent shows input digits. */
   maskPaymentInfo?: boolean;
-  /** Backend selection flag; does not establish MCP eligibility, currency options or a quote. */
-  isMcpSelected?: boolean;
   /** Optional checkout amount supplied by Get Session. */
   amount?: TokenizationMoney;
   orderSummary?: TokenizationOrderDetails['orderSummary'];
 }
 
 export interface TokenizationClient {
-  getSession(args: { outletRef: string; sessionRef: string; skipConsent?: boolean }): Promise<TokenizationSession>;
+  getSession(args: { outletRef: string; sessionRef: string }): Promise<TokenizationSession>;
   selectToken(args: { outletRef: string; sessionRef: string; tokenRef: string; currency?: string }): Promise<{ status: 'SELECTED' }>;
   /** Wallet capture requires explicit support. The built-in client is backend-pending. */
   readonly supportsAddWallet?: boolean;
@@ -267,8 +269,6 @@ export interface NgeniusTokenizationProps {
   paymentMethods?: Array<'CARD' | 'APPLE_PAY' | 'GOOGLE_PAY' | 'CONTINUE_SHOPPING'>;
   branding?: Record<string, unknown>;
   language?: string;
-  /** Default false: native Card Pay or a wallet Pay action accepts the terms for that attempt. */
-  skipConsent?: boolean;
   tokenizationClient?: TokenizationClient;
   outletRef?: string;
   /** Session reference obtained by the merchant backend before opening the SDK. */
@@ -322,36 +322,40 @@ export interface TokenizationSelectionCompletion {
   sessionRef: string;
 }
 
-/** Token usage and optional plain-text UI overrides. */
+/** Local presentation settings. All other behaviour comes from Get Session. */
 export interface TokenizationModeConfig {
-  /** Sent as usageType on Add Card or Add Wallet. Defaults to PERMANENT when omitted. */
+  /** Defaults to full. Half displays a dismissible bottom sheet. */
+  screenLayout?: 'full' | 'half';
+  /** Defaults to on. Applies behind the half-screen sheet, with dim fallback when unavailable. */
+  blur?: 'on' | 'off';
+}
+
+/** Get Session behaviour fields. Also accepts the earlier settings containers during migration. */
+export interface TokenizationSessionParameters {
+  /** Default true. Acceptance is collected on the native Card Pay or wallet action. */
+  showTermsAndConditions?: boolean;
+  /** Default true. Brief confirmation after selection acknowledgement, then merchant result 200. */
+  showFinalScreen?: boolean;
+  /** Default true. False masks native PAN input; CVV and saved card details stay masked. */
+  showCardNumber?: boolean;
+  /** Default PERMANENT. Sent as usageType on native Add Card or Add Wallet. */
+  usageType?: UsageType;
+  /** Wire name for merchant MCP enablement, default false. Does not represent a shopper selection. */
+  isMcpSelected?: boolean;
+  /** Normalized MCP enablement. Currency options, quotes and transaction eligibility are separate data. */
+  mcpEnabled?: boolean;
+  /** Backend restrictions; the SDK displays the effective paymentMethods from Get Session. */
+  offerOnly?: string[];
+  /** @deprecated Compatibility with the earlier session payload. Use showTermsAndConditions. */
+  termsAndConditions?: 'show' | 'no_show';
+  /** @deprecated Use showFinalScreen. */
+  finalScreen?: 'show' | 'no_show';
+  /** @deprecated Use showCardNumber. */
+  cardNumber?: 'show' | 'hide';
+  /** @deprecated Use usageType. */
   tokenType?: UsageType;
-  /** Return to the method list after adding a card and let the shopper choose a card before paying. */
-  addCardsBeforePay?: boolean;
-  /** Defaults to bottomSheet. */
-  presentation?: 'bottomSheet' | 'fullscreen';
-  /** Blur the merchant app behind the bottom sheet when supported by the device. */
-  backdropBlur?: boolean;
-  /** Defaults to tokens, wallets, card. Omitted groups follow the supplied groups in default order. */
-  sectionOrder?: ReadonlyArray<'tokens' | 'wallets' | 'card'>;
-  /** Applies when paymentMethods includes CONTINUE_SHOPPING. */
-  returnButtonName?: string;
-  returnButtonStyle?: 'text' | 'link' | 'button';
-  /** Defaults false. Displays the optional card security note. */
-  showSecurityNote?: boolean;
-  /** Defaults false. A new order summary initially appears collapsed. */
-  orderSummaryInitiallyExpanded?: boolean;
-  /** Omitted when absent/invalid. No placeholder policy link is generated. */
-  privacyPolicyUrl?: string;
-  /**
-   * `selectionSuccessTitle` and `selectionSuccessMessage` are accepted but not displayed:
-   * the SDK closes as soon as the selection is acknowledged.
-   */
-  labels?: Partial<Record<
-    'pageTitle' | 'pageSubtitle' | 'savedMethodsTitle' | 'payByCard' | 'pay' | 'addCard' |
-    'addAnotherCard' | 'usePaymentMethod' | 'selectionPending' |
-    'selectionSuccessTitle' | 'selectionSuccessMessage' | 'selectionError' |
-    'orderSummary' | 'orderItems' | 'orderAmount' | 'orderShipping' | 'orderTax' | 'orderTotal', string>>;
+  /** @deprecated Wire isMcpSelected now controls merchant MCP enablement. */
+  mcp?: 'enabled' | 'disabled';
 }
 
 export const NgeniusTokenization: import('react').ComponentType<NgeniusTokenizationProps>;
