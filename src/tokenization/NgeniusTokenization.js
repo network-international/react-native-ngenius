@@ -34,6 +34,7 @@ const {
 const { walletTokenizationOrder } = require('./walletTokenizationOrder');
 const { normalizeOrderDetails } = require('./orderDetails');
 const { acceptedCardSchemes } = require('./acceptedCardSchemes');
+const { mcpConfigurationLoaderFor, loadMcpConfiguration } = require('./mcpConfiguration');
 const {
   runGooglePayTokenization,
   runWalletTokenization,
@@ -302,13 +303,16 @@ const NgeniusTokenization = ({
         const response = await client.getSession({ outletRef, sessionRef: tokenizationSessionRef, skipConsent });
         if (!isCurrent() || journey.listRevision !== revision) return;
         if (!Array.isArray(response?.tokens)) throw new Error('Session token list is unavailable');
+        const loadMcp = mcpConfigurationLoaderFor(client);
+        const mcp = loadMcp ? await loadMcpConfiguration(loadMcp, { outletRef, sessionRef: tokenizationSessionRef }) : undefined;
+        if (!isCurrent() || journey.listRevision !== revision) return;
         const { tokens, page, tncUrl, amount, orderSummary, paymentMethods: sessionPaymentMethods, maskPaymentInfo } = response;
         const acceptedSchemes = acceptedCardSchemes(sessionPaymentMethods?.card);
         journey.client = client;
         setTnc({ loaded: true, url: tncUrl });
         setSavedTokens({
           loading: false, tokens, page, failed: false, amount, orderSummary,
-          paymentMethods: sessionPaymentMethods, acceptedSchemes, maskPaymentInfo,
+          paymentMethods: sessionPaymentMethods, acceptedSchemes, maskPaymentInfo, mcp,
         });
         setSelectedTokenRef(current => revision === 0 && !addCardsBeforePay
           ? defaultSelectedTokenRef(tokens, current)
