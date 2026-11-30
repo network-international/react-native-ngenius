@@ -1018,6 +1018,31 @@ it.each(['swipe', 'backdrop', 'continueShopping', 'cancel'])('reports %s once wh
   expect(props.onResult).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 499, sessionID: 'session-1' }));
 });
 
+it('ignores dismissal callbacks from an earlier launch or a replaced checkout session', async () => {
+  await open();
+  const backFromFirstLaunch = modal().onRequestClose;
+  await update({ visible: false });
+  await update({ visible: true });
+  props.onResult.mockClear();
+
+  act(() => backFromFirstLaunch());
+  expect(modal().visible).toBe(true);
+  expect(props.onResult).not.toHaveBeenCalled();
+
+  const dismissFromFirstSession = screen().onCancel;
+  await update({ sessionRef: 'session-2' });
+  act(() => dismissFromFirstSession('swipe'));
+  expect(modal().visible).toBe(true);
+  expect(props.onResult).not.toHaveBeenCalled();
+  expect(props.onCancel).not.toHaveBeenCalled();
+
+  act(() => modal().onRequestClose());
+  expect(modal().visible).toBe(false);
+  expect(props.onCancel).toHaveBeenCalledTimes(1);
+  expect(props.onResult).toHaveBeenCalledTimes(1);
+  expect(props.onResult).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 499, sessionID: 'session-2' }));
+});
+
 it('reports a host close once when the shopper never tapped Cancel', async () => {
   await open();
   await update({ visible: false });
