@@ -30,7 +30,7 @@ describe('session token selection', () => {
     })).resolves.toEqual({ status: 'SELECTED' });
     await client.selectToken(args);
     expect(send.mock.calls[0][0]).toEqual({
-      url: `${BASE_URL}/api/outlets/outlet%201%2Fa/payment-tokenization-sessions/session-1/selected-token`,
+      url: `${BASE_URL}/api/outlets/outlet%201%2Fa/payment-tokenization-sessions/session-1/selected-payment-data`,
       method: 'PUT',
       headers: { 'Access-Token': 'fixture-access-1', 'Content-Type': 'application/json' },
       body: { tokenRef },
@@ -146,7 +146,7 @@ describe('session token selection', () => {
     });
     await expect(client.selectToken(args)).resolves.toEqual({ status: 'SELECTED' });
     expect(readBody).not.toHaveBeenCalled();
-    expect(fetchImpl).toHaveBeenCalledWith(`${BASE_URL}/api/outlets/outlet-1/payment-tokenization-sessions/session-1/selected-token`, {
+    expect(fetchImpl).toHaveBeenCalledWith(`${BASE_URL}/api/outlets/outlet-1/payment-tokenization-sessions/session-1/selected-payment-data`, {
       method: 'PUT', headers: { 'Access-Token': 'fixture-access', 'Content-Type': 'application/json' },
       body: JSON.stringify({ tokenRef }),
       signal: expect.objectContaining({ aborted: false }),
