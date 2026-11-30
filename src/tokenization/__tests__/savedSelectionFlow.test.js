@@ -696,6 +696,49 @@ it('does not open the card form when Get Session returns an explicitly empty car
   expect(props.onError).not.toHaveBeenCalled();
 });
 
+it.each([
+  ['an empty methods object', {}],
+  ['an explicit empty card list', { card: [] }],
+])('does not enter a payment flow with %s and no saved methods', async (_description, paymentMethods) => {
+  const client = defaultClient();
+  client.getSession.mockResolvedValue({ tokens: [], paymentMethods });
+  await open({ tokenizationClient: client });
+  expect(screen().methods).toEqual([]);
+  expect(screen().checkingWalletAvailability).toBe(false);
+  expect(screen().selectedTokenRef).toBeNull();
+  await act(async () => { await screen().onSelectMethod('CARD'); await flush(); });
+  await confirm(card.tokenRef);
+  expect(startNativeCardTokenization).not.toHaveBeenCalled();
+  expect(client.selectToken).not.toHaveBeenCalled();
+  expect(props.onResult).not.toHaveBeenCalled();
+  noTokenizationOrPayment();
+});
+
+it('keeps a saved Wallet selectable without new wallet capture and confirms it in the active session', async () => {
+  const wallet = { ...other, type: 'WALLET', walletType: 'APPLE_PAY' };
+  const client = defaultClient();
+  client.supportsAddWallet = false;
+  client.getSession.mockResolvedValue({ tokens: [card, wallet], paymentMethods: { card: [], wallet: [] } });
+  await open({ tokenizationClient: client });
+  expect(screen().methods).toEqual([]);
+  expect(screen().savedTokens.tokens).toEqual([card, wallet]);
+  act(() => screen().onSelectToken(wallet.tokenRef));
+  expect(client.selectToken).not.toHaveBeenCalled();
+  await confirm();
+  expect(client.selectToken).toHaveBeenCalledTimes(1);
+  expect(client.selectToken).toHaveBeenCalledWith({
+    outletRef: 'outlet', sessionRef: 'session-1', tokenRef: wallet.tokenRef,
+  });
+  expect(props.onResult).toHaveBeenCalledTimes(1);
+  expect(props.onResult).toHaveBeenCalledWith({
+    statusCode: 200, message: 'Payment method confirmed.', sessionID: 'session-1',
+  });
+  expect(props.onSelectionComplete).toHaveBeenCalledWith({
+    flow: 'TOKENIZATION', status: 'SELECTED', canClose: true, sessionRef: 'session-1',
+  });
+  noTokenizationOrPayment();
+});
+
 it.each(['ios', 'android'])('offers only the platform wallet that Get Session allows on %s', async platform => {
   const { Platform } = require('react-native');
   const originalPlatform = Platform.OS;
@@ -716,6 +759,44 @@ it.each(['ios', 'android'])('offers only the platform wallet that Get Session al
     native.isApplePaySupported.mockResolvedValue(false);
     native.isGooglePaySupported.mockResolvedValue(false);
   }
+});
+
+it.each([
+  ['ios', 'APPLE_PAY', native.isApplePaySupported],
+  ['android', 'GOOGLE_PAY', native.isGooglePaySupported],
+])('waits for readiness in a wallet-only checkout on %s', async (platform, method, probe) => {
+  const { Platform } = require('react-native');
+  const originalPlatform = Platform.OS;
+  Platform.OS = platform;
+  const pending = deferred();
+  probe.mockReturnValueOnce(pending.promise);
+  const client = defaultClient();
+  client.getSession.mockResolvedValue({ tokens: [], paymentMethods: { card: [], wallet: [method] } });
+  try {
+    await open({ tokenizationClient: client });
+    expect(screen().checkingWalletAvailability).toBe(true);
+    expect(screen().methods).toEqual([]);
+    await act(async () => { pending.resolve(true); await flush(); });
+    expect(screen().checkingWalletAvailability).toBe(false);
+    expect(screen().methods).toEqual([method]);
+  } finally {
+    Platform.OS = originalPlatform;
+  }
+});
+
+it('drops previous Google Pay readiness when the configuration changes', async () => {
+  const client = defaultClient();
+  client.getSession.mockResolvedValue({ tokens: [], paymentMethods: { wallet: ['GOOGLE_PAY'] } });
+  const next = deferred();
+  native.isGooglePaySupported.mockResolvedValueOnce(true).mockReturnValueOnce(next.promise);
+  await open({ tokenizationClient: client, googlePayConfig: { environment: 'TEST' } });
+  expect(screen().methods).toEqual(['GOOGLE_PAY']);
+  await update({ googlePayConfig: { environment: 'PRODUCTION' } });
+  expect(screen().methods).toEqual([]);
+  expect(screen().checkingWalletAvailability).toBe(true);
+  await act(async () => { next.resolve(false); await flush(); });
+  expect(screen().methods).toEqual([]);
+  expect(screen().checkingWalletAvailability).toBe(false);
 });
 
 it.each([
