@@ -64,6 +64,10 @@ const PREVIEW_BRANDS = [
 const PREVIEW_SCENARIOS = [
   { id: 'saved', label: 'Saved cards' },
   { id: 'slowSelection', label: 'Slow selection · offline mock' },
+  { id: 'mcpInitOn', label: 'MCP initialization · enabled', mcp: 'enabled' },
+  { id: 'mcpInitOff', label: 'MCP initialization · disabled', mcp: 'disabled' },
+  { id: 'mcpInitError', label: 'MCP initialization · unavailable', mcp: 'unavailable' },
+  { id: 'mcpCurrency', label: 'MCP currency selection · offline mock', mcp: 'enabled' },
   { id: 'new', label: 'New shopper · mock Card success' },
   { id: 'declined', label: 'Card verification failed' },
   { id: 'expired', label: 'Session expires when you tap Pay' },
@@ -73,7 +77,6 @@ const PREVIEW_SCENARIOS = [
   { id: 'cardForm', label: 'Native card form · preview only' },
   { id: 'cardFormUnmasked', label: 'Native card form · visible test number' },
   { id: 'legacySession', label: 'Legacy top-level Get Session fields' },
-  { id: 'mcpCurrency', label: 'MCP currency selection · offline mock' },
 ];
 const NATIVE_CARD_PREVIEW_SCENARIOS = ['cardForm', 'cardFormUnmasked'];
 const EMPTY_PREVIEW_SCENARIOS = [
@@ -361,6 +364,7 @@ export default function TokenizationQA() {
   const [showReturn, setShowReturn] = useState(false);
   const [showSecurityNote, setShowSecurityNote] = useState(false);
   const [result, setResult] = useState(null);
+  const [mcpPreviewResult, setMcpPreviewResult] = useState(null);
   const [skipConsentPreview, setSkipConsentPreview] = useState(true);
   const [appearanceOpen, setAppearanceOpen] = useState(false);
   const [walletOptionsOpen, setWalletOptionsOpen] = useState(false);
@@ -410,11 +414,20 @@ export default function TokenizationQA() {
       getAccessToken: async () => 'offline-preview-only',
       transport: previewTransport(scenario.id),
     });
-    if (scenario.id === 'mcpCurrency') {
-      registerMcpConfigurationLoader(fixture, async () => ({
-        enabled: true,
-        quotes: ['USD', 'EUR'].map(currency => ({ currency, expiresAt: Date.now() + 120000 })),
-      }));
+    if (scenario.mcp) {
+      registerMcpConfigurationLoader(fixture, async () => {
+        if (scenario.mcp === 'enabled') {
+          const quotes = ['USD', 'EUR'].map(currency => ({ currency, expiresAt: Date.now() + 120000 }));
+          setMcpPreviewResult('MCP fixture loaded · USD and EUR');
+          return { enabled: true, quotes };
+        }
+        if (scenario.mcp === 'disabled') {
+          setMcpPreviewResult('MCP fixture disabled · no currencies');
+          return { enabled: false };
+        }
+        setMcpPreviewResult('MCP fixture unavailable');
+        throw new Error('Offline MCP fixture unavailable');
+      });
     }
     return registerCardContext(fixture, {
       prepareRequest: async () => ({
@@ -422,7 +435,7 @@ export default function TokenizationQA() {
         accessToken: 'offline-preview-only',
       }),
     });
-  }, [scenario.id]);
+  }, [scenario]);
   const continueToMerchant = () => {
     const baseUrl = baseUrlDraft.trim().replace(/\/+$/, '');
     if (!preview && !/^https?:\/\/[^/?#@\s]+(?:\/[^?#\s]*)?$/.test(baseUrl)) {
@@ -450,6 +463,7 @@ export default function TokenizationQA() {
     setConfig(parsed);
     setPrepared(true);
     setResult(null);
+    setMcpPreviewResult(null);
     setPage('merchant');
   };
   const open = () => {
@@ -469,6 +483,7 @@ export default function TokenizationQA() {
     setDraft('');
     setSessionDraft('');
     setResult(null);
+    setMcpPreviewResult(null);
     setVisible(true);
   };
   const close = () => {
@@ -741,6 +756,11 @@ export default function TokenizationQA() {
                   : 'Live test environment'}
               </Text>
             </View>
+            {preview && scenario.mcp && mcpPreviewResult ? (
+              <Text testID="qa-mcp-fixture-result" accessibilityLiveRegion="polite" style={QA_STYLES.helper}>
+                {mcpPreviewResult}
+              </Text>
+            ) : null}
           </View>
           <View style={QA_STYLES.merchant}>
             <View style={QA_STYLES.merchantMain}>

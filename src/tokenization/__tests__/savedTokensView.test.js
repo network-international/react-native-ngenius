@@ -54,6 +54,17 @@ it('renders the offline currency chooser with accessible quote states', async ()
   expect(onSelectMcpCurrency).toHaveBeenCalledWith('EUR');
 });
 
+it('shows how to refresh the offline preview when every test quote expires', async () => {
+  const quotes = [{ currency: 'USD', expiresAt: 1 }, { currency: 'EUR', expiresAt: 2 }];
+  await renderScreen({ savedTokens: { tokens: [], mcp: { status: 'available', quotes } },
+    mcpSelection: { status: 'unselected' }, onSelectMcpCurrency: jest.fn() });
+
+  expect(byId('tokenization-mcp-quote-feedback')[0].props.children)
+    .toBe('Test quotes have expired. Reopen the preview for fresh quotes.');
+  expect(byId('tokenization-mcp-USD')[0].props.disabled).toBe(true);
+  expect(byId('tokenization-mcp-EUR')[0].props.disabled).toBe(true);
+});
+
 it('selects verified tokens by reference without conflating matching last4 or displaying references', () => {
   const onSelectToken = jest.fn();
   act(() => { tree = renderer.create(React.createElement(SavedTokens, { value: { tokens: [verified, another, pending, failed] }, language: 'en', styles: {}, selectedTokenRef: another.tokenRef, onSelectToken })); });

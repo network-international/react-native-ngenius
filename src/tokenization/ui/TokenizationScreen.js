@@ -34,11 +34,14 @@ const ErrorBanner = ({ styles, testID, children }) => (
 
 const McpCurrencyPreview = ({ configuration, selection, onSelect, disabled, styles }) => {
   const now = Date.now();
+  const allQuotesExpired = configuration.quotes.every(quote => quote.expiresAt <= now);
   return (
     <View style={styles.savedSection} testID="tokenization-mcp-preview">
       <Text style={styles.sectionTitle}>Offline currency selection preview</Text>
-      {selection.status === 'expired' || selection.status === 'mismatch' ? (
-        <Text style={styles.importFeedback} accessibilityLiveRegion="polite">Choose an available test currency.</Text>
+      {allQuotesExpired || selection.status === 'expired' || selection.status === 'mismatch' ? (
+        <Text testID="tokenization-mcp-quote-feedback" style={styles.importFeedback} accessibilityLiveRegion="polite">
+          {allQuotesExpired ? 'Test quotes have expired. Reopen the preview for fresh quotes.' : 'Choose an available test currency.'}
+        </Text>
       ) : null}
       {configuration.quotes.map(({ currency, expiresAt }) => {
         const selected = selection.currency === currency;

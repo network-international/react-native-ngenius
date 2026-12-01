@@ -16,12 +16,31 @@ const renderer = require('react-test-renderer');
 const { act } = renderer;
 const { Alert } = require('react-native');
 const sdk = require('@network-international/react-native-ngenius');
-const { mcpConfigurationLoaderFor } = require('../mcpConfiguration');
 const { default: QA, previewTransport } = require('../../../SimpleIntegration/src/tokenization-qa');
+const { mcpConfigurationLoaderFor, loadMcpConfiguration } = require('../mcpConfiguration');
 let tree;
 const byId = testID => tree.root.findByProps({ testID }).props;
 const press = testID => act(() => byId(testID).onPress());
 const continueToMerchant = () => press('qa-continue');
+
+it.each([
+  [2, 'available', 'MCP fixture loaded · USD and EUR'],
+  [3, 'disabled', 'MCP fixture disabled · no currencies'],
+  [4, 'unavailable', 'MCP fixture unavailable'],
+])('shows the outcome of offline MCP initialization case %s', async (scenarioIndex, status, summary) => {
+  act(() => { tree = renderer.create(React.createElement(QA)); });
+  act(() => byId('qa-preview').onValueChange(true));
+  for (let index = 0; index < scenarioIndex; index++) press('qa-preview-scenario');
+  continueToMerchant();
+  press('qa-open-tokenization');
+  const checkout = tree.root.findByType('NgeniusTokenization').props;
+  expect(JSON.stringify(tree.toJSON())).not.toContain(summary);
+  await act(async () => {
+    const loadFixture = mcpConfigurationLoaderFor(checkout.tokenizationClient);
+    await expect(loadMcpConfiguration(loadFixture, checkout)).resolves.toMatchObject({ status });
+  });
+  expect(JSON.stringify(tree.toJSON())).toContain(summary);
+});
 const setLiveConnection = () => {
   act(() => {
     byId('qa-base-url').onChangeText(' https://sdk-test.invalid/ ');
@@ -118,7 +137,7 @@ it('drives the offline session preview and closes after confirmed selection', as
   expect(tree.root.findAllByType('NgeniusTokenization')).toHaveLength(0);
 });
 
-it('attaches synthetic MCP quotes only to the currency preview client', async () => {
+it('attaches synthetic MCP quotes to the currency selection preview', async () => {
   act(() => { tree = renderer.create(React.createElement(QA)); });
   act(() => byId('qa-preview').onValueChange(true));
   const scenarioLabel = () => tree.root.findByProps({ testID: 'qa-preview-scenario' }).findByType('Text').props.children.join('');
@@ -130,9 +149,11 @@ it('attaches synthetic MCP quotes only to the currency preview client', async ()
   press('qa-open-tokenization');
   const { tokenizationClient } = tree.root.findByType('NgeniusTokenization').props;
   const load = mcpConfigurationLoaderFor(tokenizationClient);
-  await expect(load()).resolves.toMatchObject({
-    enabled: true,
-    quotes: [{ currency: 'USD', expiresAt: expect.any(Number) }, { currency: 'EUR', expiresAt: expect.any(Number) }],
+  await act(async () => {
+    await expect(load()).resolves.toMatchObject({
+      enabled: true,
+      quotes: [{ currency: 'USD', expiresAt: expect.any(Number) }, { currency: 'EUR', expiresAt: expect.any(Number) }],
+    });
   });
 });
 
