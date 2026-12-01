@@ -39,6 +39,30 @@ it('opens the method chooser for an empty list and keeps Pay by card available',
   expect(byId('tokenization-method-CARD')[0].props.accessibilityLabel).toBe('Pay by card');
   expect(byId('tokenization-cancel')).toHaveLength(0);
   expect(byId('tokenization-continue-shopping')).toHaveLength(0);
+  expect(byId('tokenization-mcp-preview')).toHaveLength(0);
+});
+
+it('renders the offline currency chooser with accessible quote states', async () => {
+  const onSelectMcpCurrency = jest.fn();
+  const quotes = [{ currency: 'EUR', expiresAt: Date.now() + 30000 }, { currency: 'USD', expiresAt: 1 }];
+  await renderScreen({ savedTokens: { tokens: [], mcp: { status: 'available', quotes } },
+    mcpSelection: { status: 'selected', currency: 'EUR' }, onSelectMcpCurrency });
+
+  expect(byId('tokenization-mcp-EUR')[0].props.accessibilityState).toEqual({ checked: true, disabled: false });
+  expect(byId('tokenization-mcp-USD')[0].props.accessibilityState).toEqual({ checked: false, disabled: true });
+  act(() => byId('tokenization-mcp-EUR')[0].props.onPress());
+  expect(onSelectMcpCurrency).toHaveBeenCalledWith('EUR');
+});
+
+it('shows how to refresh the offline preview when every test quote expires', async () => {
+  const quotes = [{ currency: 'USD', expiresAt: 1 }, { currency: 'EUR', expiresAt: 2 }];
+  await renderScreen({ savedTokens: { tokens: [], mcp: { status: 'available', quotes } },
+    mcpSelection: { status: 'unselected' }, onSelectMcpCurrency: jest.fn() });
+
+  expect(byId('tokenization-mcp-quote-feedback')[0].props.children)
+    .toBe('Test quotes have expired. Reopen the preview for fresh quotes.');
+  expect(byId('tokenization-mcp-USD')[0].props.disabled).toBe(true);
+  expect(byId('tokenization-mcp-EUR')[0].props.disabled).toBe(true);
 });
 
 it('selects verified tokens by reference without conflating matching last4 or displaying references', () => {

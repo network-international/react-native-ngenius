@@ -67,6 +67,7 @@ const PREVIEW_SCENARIOS = [
   { id: 'mcpInitOn', label: 'MCP initialization · enabled', mcp: 'enabled' },
   { id: 'mcpInitOff', label: 'MCP initialization · disabled', mcp: 'disabled' },
   { id: 'mcpInitError', label: 'MCP initialization · unavailable', mcp: 'unavailable' },
+  { id: 'mcpCurrency', label: 'MCP currency selection · offline mock', mcp: 'enabled' },
   { id: 'new', label: 'New shopper · mock Card success' },
   { id: 'declined', label: 'Card verification failed' },
   { id: 'expired', label: 'Session expires when you tap Pay' },
@@ -246,7 +247,7 @@ const installPreviewCard = scenario => {
   if (!bridge || !DeviceEventEmitter?.emit) {
     return undefined;
   }
-  if (NATIVE_CARD_PREVIEW_SCENARIOS.includes(scenario)) {
+  if (NATIVE_CARD_PREVIEW_SCENARIOS.includes(scenario) || scenario === 'mcpCurrency') {
     const originalPresent = bridge.presentTokenizationCard;
     const originalSubmit = bridge.submitTokenizationCard;
     let submittedRequest;
