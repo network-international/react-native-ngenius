@@ -688,21 +688,19 @@ static NSURL *NICardTermsURL(id value) {
 - (void)submit:(NSDictionary *)options {
     if (self.finished || self.sent || !self.card) return;
     NSString *url = options[@"url"], *token = options[@"accessToken"];
-    NSString *sessionRef = options[@"sessionRef"], *usageType = options[@"usageType"];
+    NSString *sessionRef = options[@"sessionRef"];
     NSURLComponents *components = [url isKindOfClass:NSString.class] ? [NSURLComponents componentsWithString:url] : nil;
     BOOL safeURL = [components.scheme.lowercaseString isEqualToString:@"https"] &&
         components.host.length > 0 && !components.user && !components.password && !components.query && !components.fragment &&
         NICardMatch(components.percentEncodedPath, @".*/api/outlets/[^/]+/payment-tokenization-sessions/[^/]+/cards") &&
         [sessionRef isKindOfClass:NSString.class] && NICardMatch(sessionRef, @"[A-Za-z0-9:_-]{1,100}") &&
         [components.path hasSuffix:[NSString stringWithFormat:@"/payment-tokenization-sessions/%@/cards", sessionRef]];
-    BOOL validUsageType = [usageType isKindOfClass:NSString.class] &&
-        ([usageType isEqualToString:@"ONCE_OFF"] || [usageType isEqualToString:@"PERMANENT"]);
-    if (!safeURL || !validUsageType || ![token isKindOfClass:NSString.class] || token.length == 0 ||
+    if (!safeURL || ![token isKindOfClass:NSString.class] || token.length == 0 ||
         [token rangeOfCharacterFromSet:NSCharacterSet.newlineCharacterSet].location != NSNotFound ||
         ![options[@"consentData"] isKindOfClass:NSDictionary.class]) { [self fail]; return; }
     self.sent = YES;
     NSData *payload = [NSJSONSerialization dataWithJSONObject:@{
-        @"card": self.card, @"usageType": usageType, @"consentData": options[@"consentData"]
+        @"card": self.card, @"consentData": options[@"consentData"]
     } options:0 error:nil];
     // Keep the disabled form filled while the request is pending; finish clears it.
     self.card = nil;

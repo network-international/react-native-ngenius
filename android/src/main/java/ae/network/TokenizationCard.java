@@ -767,10 +767,9 @@ final class TokenizationCard {
         String endpoint = options.optString("url");
         String accessToken = options.optString("accessToken");
         Object sessionRef = options.opt("sessionRef");
-        String usageType = options.optString("usageType");
         JSONObject consent = options.optJSONObject("consentData");
         if (!(sessionRef instanceof String) || !TokenizationCardValidation.validEndpoint(endpoint, (String) sessionRef) ||
-            !TokenizationCardValidation.validUsageType(usageType) || accessToken.isEmpty() ||
+            accessToken.isEmpty() ||
             accessToken.contains("\r") || accessToken.contains("\n") || consent == null) {
             finish("Failed", null);
             return;
@@ -780,7 +779,6 @@ final class TokenizationCard {
         try {
             payload = new JSONObject()
                 .put("card", card)
-                .put("usageType", usageType)
                 .put("consentData", consent)
                 .toString().getBytes(StandardCharsets.UTF_8);
         } catch (Exception ignored) { finish("Failed", null); return; }

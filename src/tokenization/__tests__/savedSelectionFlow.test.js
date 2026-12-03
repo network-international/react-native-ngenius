@@ -139,7 +139,7 @@ it('selects only the newly verified Card in the same session and closes after co
   const acknowledgement = deferred();
   startNativeCardTokenization.mockReturnValue({ promise: creation.promise, cancel: jest.fn() });
   const client = defaultClient();
-  client.getSession.mockResolvedValue({ tokens: [card] });
+  client.getSession.mockResolvedValue({ tokens: [card], uiConfig: { showFinalScreen: true } });
   client.selectToken.mockReturnValue(acknowledgement.promise);
   await open({ tokenizationClient: client });
   await act(async () => { screen().onSelectMethod('CARD'); await flush(); });
@@ -154,7 +154,7 @@ it('selects only the newly verified Card in the same session and closes after co
   expect(client.createSession).not.toHaveBeenCalled();
   expect(client.getSession).toHaveBeenCalledTimes(1);
   expect(startNativeCardTokenization).toHaveBeenCalledWith(expect.objectContaining({
-    sessionRef: 'session-1', usageType: UsageType.PERMANENT,
+    sessionRef: 'session-1',
   }));
   expect(client.selectToken).toHaveBeenCalledTimes(1);
   expect(client.selectToken).toHaveBeenCalledWith({
@@ -638,14 +638,15 @@ it('keeps the bound client and session when retrying a refresh after a successfu
   expect(replacement.selectToken).not.toHaveBeenCalled();
 });
 
-it.each(['PRIVATE_INVALID_VALUE', null, NaN])('blocks an invalid Get Session usageType before native entry (%p)', async tokenType => {
+it.each(['PRIVATE_INVALID_VALUE', null, NaN])('leaves Card usage validation to the session backend (%p)', async tokenType => {
   const client = defaultClient();
   client.getSession.mockResolvedValue({ tokens: [], usageType: tokenType });
+  startNativeCardTokenization.mockReturnValue({ promise: new Promise(() => {}), cancel: jest.fn() });
   await open({ tokenizationClient: client });
   await act(async () => { screen().onSelectMethod('CARD'); await flush(); });
-  expect(startNativeCardTokenization).not.toHaveBeenCalled();
-  expect(props.onError).toHaveBeenCalledWith(expect.objectContaining({ code: 'INVALID_USAGE_TYPE' }));
-  expect(JSON.stringify(props.onError.mock.calls)).not.toContain('PRIVATE');
+  expect(startNativeCardTokenization).toHaveBeenCalledTimes(1);
+  expect(startNativeCardTokenization.mock.calls[0][0]).not.toHaveProperty('usageType');
+  expect(props.onError).not.toHaveBeenCalled();
 });
 
 it('uses the explicit ONCE_OFF type for Card Pay and confirms the new card', async () => {
@@ -657,7 +658,7 @@ it('uses the explicit ONCE_OFF type for Card Pay and confirms the new card', asy
   await open({ tokenizationClient: client });
   await act(async () => { screen().onSelectMethod('CARD'); await flush(); });
   expect(startNativeCardTokenization).toHaveBeenCalledWith(expect.objectContaining({
-    sessionRef: 'session-1', usageType: UsageType.ONCE_OFF,
+    sessionRef: 'session-1',
   }));
   expect(client.createSession).not.toHaveBeenCalled();
   expect(client.getSession).toHaveBeenCalledTimes(1);
@@ -672,7 +673,7 @@ it('uses the explicit ONCE_OFF type for Card Pay and confirms the new card', asy
 
 it('keeps a new Card open with a recoverable error when selected-token fails after Add', async () => {
   const client = defaultClient();
-  client.getSession.mockResolvedValue({ tokens: [] });
+  client.getSession.mockResolvedValue({ tokens: [], uiConfig: { showFinalScreen: true } });
   client.selectToken.mockRejectedValueOnce(new Error('private backend response')).mockResolvedValue({ status: 'SELECTED' });
   startNativeCardTokenization.mockReturnValue({
     promise: Promise.resolve({ state: 'SUCCESS', updatedTokenList: { tokens: [card] } }), cancel: jest.fn(),
@@ -784,7 +785,6 @@ it.each(['ios', 'android'])('automatically selects a new card with empty session
     await act(async () => { await screen().onSelectMethod('CARD'); await flush(); });
     expect(startNativeCardTokenization).toHaveBeenCalledWith(expect.objectContaining({
       sessionRef: 'session-1',
-      usageType: UsageType.ONCE_OFF,
       presentation: expect.objectContaining({
         acceptedSchemes: [], labels: expect.objectContaining({ title: 'Pay by card', submit: 'Pay' }),
       }),
@@ -831,7 +831,7 @@ it.each([
     expect(screen().selectedTokenRef).toBe(card.tokenRef);
     await act(async () => { await screen().onSelectMethod('CARD'); await flush(); });
     expect(startNativeCardTokenization).toHaveBeenCalledWith(expect.objectContaining({
-      sessionRef: 'session-1', usageType: UsageType.ONCE_OFF,
+      sessionRef: 'session-1',
       presentation: expect.objectContaining({ acceptedSchemes: [] }),
     }));
     await act(async () => {
@@ -923,9 +923,9 @@ it.each([
   [{ maskPaymentInfo: true }, true],
   [{ maskPaymentInfo: 'true' }, true],
   [{ order: { merchantAttributes: { maskPaymentInfo: 'true' } } }, true],
-  [{ maskPaymentInfo: null }, false],
-  [{ maskPaymentInfo: 'invalid' }, false],
-  [{}, false],
+  [{ maskPaymentInfo: null }, true],
+  [{ maskPaymentInfo: 'invalid' }, true],
+  [{}, true],
 ])('passes the session masking setting %j to the card form', async (sessionFields, expected) => {
   const client = createTokenizationClient({
     baseUrl: 'https://paypage.example',
@@ -951,9 +951,9 @@ it('ignores removed business init options and selects the new card automatically
   });
   await open({ tokenizationClient: client, skipConsent: true, modeConfig: { addCardsBeforePay: true, tokenType: 'PERMANENT' } });
   await act(async () => { await screen().onSelectMethod('CARD'); await flush(); });
-  expect(startNativeCardTokenization.mock.calls[0][0]).toMatchObject({ usageType: 'ONCE_OFF',
+  expect(startNativeCardTokenization.mock.calls[0][0]).toMatchObject({
     presentation: { labels: { title: 'Pay by card', submit: 'Pay' } } });
-  expect(startNativeCardTokenization.mock.calls[0][0].getConsentData().status).toBe('COLLECTED');
+  expect(startNativeCardTokenization.mock.calls[0][0].getConsentData().status).toBe('NOT_COLLECTED');
   expect(client.selectToken).toHaveBeenCalledWith({ outletRef: 'outlet', sessionRef: 'session-1', tokenRef: card.tokenRef });
   expect(props.onResult).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 200 }));
 });
@@ -1170,14 +1170,14 @@ it('checks explicit Apple networks before offering tokenization and does not bro
 });
 
 
-it.each(['ios', 'android'])('shows default confirmation only after acknowledgement, then returns exactly one 200 on %s', async platform => {
+it.each(['ios', 'android'])('shows opted-in confirmation only after acknowledgement, then returns exactly one 200 on %s', async platform => {
   const { Platform } = require('react-native');
   const previous = Platform.OS;
   Platform.OS = platform;
   try {
     const client = defaultClient();
     const acknowledgement = deferred();
-    client.getSession.mockResolvedValue({ tokens: [card] }); // agreed defaults
+    client.getSession.mockResolvedValue({ tokens: [card], uiConfig: { showFinalScreen: true } });
     client.selectToken.mockReturnValue(acknowledgement.promise);
     await open({ tokenizationClient: client });
     await confirm();
@@ -1201,7 +1201,7 @@ it.each(['ios', 'android'])('shows default confirmation only after acknowledgeme
 
 it.each(['close', 'unmount', 'outlet change', 'session change'])('preserves the acknowledged result and cancels the confirmation timer on %s', async boundary => {
   const client = defaultClient();
-  client.getSession.mockResolvedValue({ tokens: [card] });
+  client.getSession.mockResolvedValue({ tokens: [card], uiConfig: { showFinalScreen: true } });
   await open({ tokenizationClient: client });
   await confirm();
   expect(screen().selectionStatus).toBe('confirmed');
@@ -1242,8 +1242,8 @@ it.each([
     const transport = jest.fn(request => {
       if (request.method === 'GET') return Promise.resolve({ status: 200, text: JSON.stringify({
         advisedTokens: [], tncUrl: 'https://merchant.test/terms', paymentMethods: { card: ['VISA'] },
-        showTermsAndConditions: show, showFinalScreen: show, showCardNumber: show,
-        usageType: expectedUsageType, isMcpSelected: show, offerOnly: ['VISA'],
+        uiConfig: { showTermsAndConditions: show, showFinalScreen: show, showCardNumber: show },
+        tokenUsageType: expectedUsageType, isMcpEnabled: show, orderDetails: { offerOnly: ['VISA'] },
       }) });
       if (request.method === 'PUT') return acknowledgement.promise;
       throw new Error('Unexpected operation');
@@ -1254,7 +1254,7 @@ it.each([
     await open({ tokenizationClient: client });
     await act(async () => { screen().onSelectMethod('CARD'); await flush(); });
     const capture = startNativeCardTokenization.mock.calls[0][0];
-    expect(capture.usageType).toBe(expectedUsageType);
+    expect(capture).not.toHaveProperty('usageType');
     expect(capture.presentation.maskPaymentInfo).toBe(!show);
     expect(Boolean(capture.presentation.consent)).toBe(show);
     expect(capture.getConsentData()).toMatchObject({ status: show ? 'COLLECTED' : 'NOT_COLLECTED' });
@@ -1274,5 +1274,62 @@ it.each([
     expect(props.onResult).toHaveBeenCalledTimes(1);
     expect(props.onResult).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 200, sessionID: 'session-1' }));
     expect(transport.mock.calls.map(([request]) => request.method)).toEqual(['GET', 'PUT']);
+  } finally { Platform.OS = previous; }
+});
+
+it.each(['ios', 'android'])('applies the exact v32 Get Session response on %s and keeps Card usage session-owned', async platform => {
+  const { Platform } = require('react-native');
+  const previous = Platform.OS;
+  Platform.OS = platform;
+  try {
+    const payload = require('./fixtures/tokenizationApiSpecV32.json');
+    const creation = deferred();
+    const acknowledgement = deferred();
+    const transport = jest.fn(request => request.method === 'GET'
+      ? Promise.resolve({ status: 200, text: JSON.stringify(payload) }) : acknowledgement.promise);
+    const client = createTokenizationClient({ baseUrl: 'https://session.test',
+      getAccessToken: async () => 'fixture-token', transport });
+    startNativeCardTokenization.mockReturnValue({ promise: creation.promise, cancel: jest.fn() });
+    await open({ tokenizationClient: client });
+    expect(screen().orderSummary.amount.text).toBe('AED 100.25');
+    await act(async () => { screen().onSelectMethod('CARD'); await flush(); });
+    const capture = startNativeCardTokenization.mock.calls[0][0];
+    expect(capture).not.toHaveProperty('usageType');
+    expect(capture.presentation.maskPaymentInfo).toBe(true);
+    expect(capture.presentation.acceptedSchemes).toEqual(['Mastercard', 'Visa']);
+    expect(capture.getConsentData().status).toBe('COLLECTED');
+    await act(async () => { creation.resolve({ state: 'SUCCESS', updatedTokenList: {
+      tokens: [{ ...card, tokenRef: payload.advisedTokens[0].tokenRef }, other],
+    } }); await flush(); });
+    expect(screen().selectionStatus).toBe('submitting');
+    expect(props.onResult).not.toHaveBeenCalled();
+    await act(async () => { acknowledgement.resolve({ status: 200 }); await flush(); });
+    expect(screen().selectionStatus).toBe('confirmed');
+    await advance(1500);
+    expect(props.onResult).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 200 }));
+    expect(transport.mock.calls.find(([request]) => request.method === 'PUT')[0].body).toEqual({ tokenRef: other.tokenRef });
+  } finally { Platform.OS = previous; }
+});
+
+it.each(['ios', 'android'])('defaults missing uiConfig to hidden terms, hidden PAN and no confirmation on %s', async platform => {
+  const { Platform } = require('react-native');
+  const previous = Platform.OS;
+  Platform.OS = platform;
+  try {
+    const client = defaultClient();
+    client.getSession.mockResolvedValue({ tokens: [] });
+    startNativeCardTokenization.mockReturnValue({
+      promise: Promise.resolve({ state: 'SUCCESS', updatedTokenList: { tokens: [card] } }), cancel: jest.fn(),
+    });
+    await open({ tokenizationClient: client });
+    await act(async () => { screen().onSelectMethod('CARD'); await flush(); });
+    const capture = startNativeCardTokenization.mock.calls[0][0];
+    expect(capture.presentation.maskPaymentInfo).toBe(true);
+    expect(capture.presentation.consent).toBeUndefined();
+    expect(capture.getConsentData().status).toBe('NOT_COLLECTED');
+    expect(capture).not.toHaveProperty('usageType');
+    expect(modal().visible).toBe(false);
+    expect(props.onResult).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 200 }));
+    expect(jest.getTimerCount()).toBe(0);
   } finally { Platform.OS = previous; }
 });

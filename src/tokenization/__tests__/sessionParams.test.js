@@ -2,7 +2,7 @@ const { resolveSessionParams } = require('../sessionParams');
 const { createTokenizationClient } = require('../api/TokenizationClient');
 
 const defaults = {
-  showTermsAndConditions: true, showFinalScreen: true, showCardNumber: true,
+  showTermsAndConditions: false, showFinalScreen: false, showCardNumber: false,
   usageType: 'PERMANENT', mcpEnabled: false, offerOnly: [],
 };
 const getSession = async body => {
@@ -54,7 +54,7 @@ it('prefers root wire values, including false and empty lists, over conflicting 
     sessionParams: { termsAndConditions: 'show', finalScreen: 'show', cardNumber: 'hide',
       tokenType: 'PERMANENT', mcp: 'enabled', mcpEnabled: true, offerOnly: ['VISA'] } });
   expect(session.sessionParams).toEqual({ ...defaults, showTermsAndConditions: false,
-    showFinalScreen: false, usageType: 'ONCE_OFF' });
+    showFinalScreen: false, showCardNumber: true, usageType: 'ONCE_OFF' });
   expect(session.mcpEnabled).toBe(false);
   expect(resolveSessionParams(session)).toEqual(session.sessionParams);
 });
@@ -63,13 +63,13 @@ it('prefers canonical booleans over the old enum names within the same container
   expect(resolveSessionParams({ sessionParams: { showTermsAndConditions: false, termsAndConditions: 'show',
     showFinalScreen: false, finalScreen: 'show', showCardNumber: true, cardNumber: 'hide',
     usageType: 'ONCE_OFF', tokenType: 'PERMANENT', isMcpSelected: false, mcp: 'enabled' } }))
-    .toEqual({ ...defaults, showTermsAndConditions: false, showFinalScreen: false, usageType: 'ONCE_OFF' });
+    .toEqual({ ...defaults, showTermsAndConditions: false, showFinalScreen: false, showCardNumber: true, usageType: 'ONCE_OFF' });
 });
 
 it('prefers sessionParams without merging contradictory containers', async () => {
   const { session } = await getSession({ sessionParams: { showCardNumber: true },
     additionalParams: { showCardNumber: false, showTermsAndConditions: false, isMcpSelected: true } });
-  expect(session.sessionParams).toEqual(defaults);
+  expect(session.sessionParams).toEqual({ ...defaults, showCardNumber: true });
   expect(session.mcpEnabled).toBe(false);
 });
 
@@ -99,4 +99,47 @@ it.each([true, false])('treats isMcpSelected=%s as merchant enablement without i
   expect(session).not.toHaveProperty('selectedCurrency');
   expect(session).not.toHaveProperty('currencies');
   expect(session).not.toHaveProperty('conversionRate');
+});
+
+it('reads the exact version 32 Get Session example', async () => {
+  const payload = require('./fixtures/tokenizationApiSpecV32.json');
+  const { session } = await getSession(payload);
+  expect(session.uiConfig).toEqual({ showTermsAndConditions: true, showFinalScreen: true, showCardNumber: false });
+  expect(session.isMcpEnabled).toBe(true);
+  expect(session.mcpEnabled).toBe(true);
+  expect(session.amount).toEqual({ currencyCode: 'AED', value: '10025' });
+  expect(session.tokens[0]).toMatchObject({ tokenRef: payload.advisedTokens[0].tokenRef,
+    cardDetails: { scheme: 'MASTERCARD', last4: '0008', expiry: '2039-01' } });
+  expect(resolveSessionParams(session)).toEqual({ ...defaults,
+    showTermsAndConditions: true, showFinalScreen: true, mcpEnabled: true });
+});
+
+it.each([{}, null, [], { showTermsAndConditions: 'true', showFinalScreen: 1, showCardNumber: 'true' }])(
+  'uses false for missing or malformed uiConfig fields without leaking old true flags (%j)', async uiConfig => {
+    const { session } = await getSession({ uiConfig, showTermsAndConditions: true,
+      showFinalScreen: true, showCardNumber: true, maskPaymentInfo: false });
+    expect(session.uiConfig).toEqual({ showTermsAndConditions: false, showFinalScreen: false, showCardNumber: false });
+    expect(resolveSessionParams(session)).toEqual(defaults);
+  },
+);
+
+it('gives uiConfig precedence over earlier root flags and masking', () => {
+  expect(resolveSessionParams({ uiConfig: { showCardNumber: true, showTermsAndConditions: true },
+    showCardNumber: false, showTermsAndConditions: false, showFinalScreen: true, maskPaymentInfo: true }))
+    .toEqual({ ...defaults, showCardNumber: true, showTermsAndConditions: true });
+});
+
+it.each([true, false, null, 'true'])('prefers isMcpEnabled over the earlier isMcpSelected alias (%j)', async isMcpEnabled => {
+  const { session } = await getSession({ isMcpEnabled, isMcpSelected: true });
+  expect(session.mcpEnabled).toBe(isMcpEnabled === true);
+  expect(resolveSessionParams(session).mcpEnabled).toBe(isMcpEnabled === true);
+});
+
+it('reads optional tokenUsageType and orderDetails.offerOnly without inventing method restrictions', async () => {
+  const paymentMethods = { card: ['VISA', 'MASTERCARD'] };
+  const { session } = await getSession({ tokenUsageType: 'ONCE_OFF', usageType: 'PERMANENT',
+    orderDetails: { offerOnly: [] }, offerOnly: ['VISA'], paymentMethods });
+  expect(session.tokenUsageType).toBe('ONCE_OFF');
+  expect(resolveSessionParams(session)).toEqual({ ...defaults, usageType: 'ONCE_OFF' });
+  expect(session.paymentMethods).toEqual(paymentMethods);
 });

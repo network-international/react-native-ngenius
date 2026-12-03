@@ -129,12 +129,13 @@ describe('TokenizationClient', () => {
   });
 
   describe('Access-Token', () => {
-    it('sends the provider token as Access-Token with JSON content type only', async () => {
+    it('sends the provider token as Access-Token with JSON content type and Accept headers', async () => {
       const client = createClient({ respond: () => jsonResponse(200, { tokens: [] }) });
       await client.getSession({ sessionRef: SESSION, outletRef: OUTLET });
       expect(calls[0].headers).toEqual({
         [HEADER_ACCESS_TOKEN]: ACCESS_TOKEN,
         [HEADER_CONTENT_TYPE]: 'application/json',
+        Accept: 'application/json',
       });
       const headerNames = Object.keys(calls[0].headers).map((name) => name.toLowerCase());
       expect(headerNames).not.toContain('authorization');
@@ -260,7 +261,7 @@ describe('TokenizationClient', () => {
         paymentMethods: { card: ['VISA', 'MASTERCARD'], wallet: ['GOOGLE_PAY'] },
         isMcpSelected: false,
         mcpEnabled: false,
-        sessionParams: { showTermsAndConditions: true, showFinalScreen: true, showCardNumber: true,
+        sessionParams: { showTermsAndConditions: false, showFinalScreen: false, showCardNumber: false,
           usageType: 'PERMANENT', mcpEnabled: false, offerOnly: [] },
         amount: orderDetails.amount,
         orderSummary: orderDetails.orderSummary,
@@ -299,7 +300,7 @@ describe('TokenizationClient', () => {
 
       it.each([true, false])('maps wire isMcpSelected=%s to merchant MCP enablement without a selected currency', async isMcpSelected => {
         await expect(getSession({ isMcpSelected })).resolves.toEqual({ tokens: [], isMcpSelected, mcpEnabled: isMcpSelected,
-          sessionParams: { showTermsAndConditions: true, showFinalScreen: true, showCardNumber: true,
+          sessionParams: { showTermsAndConditions: false, showFinalScreen: false, showCardNumber: false,
             usageType: 'PERMANENT', mcpEnabled: isMcpSelected, offerOnly: [] } });
       });
 
@@ -609,6 +610,7 @@ describe('TokenizationClient', () => {
         headers: {
           [HEADER_ACCESS_TOKEN]: ACCESS_TOKEN,
           [HEADER_CONTENT_TYPE]: 'application/json',
+        Accept: 'application/json',
         },
       });
     });

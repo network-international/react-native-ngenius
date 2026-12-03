@@ -177,6 +177,8 @@ const QA_STYLES = {
 // Offline mock of the Get Session checkout context, shaped like the Tokenization API
 // Specification. Not a live UAT response.
 const PREVIEW_CONTEXT = {
+  uiConfig: { showTermsAndConditions: true, showFinalScreen: true, showCardNumber: true },
+  isMcpEnabled: false,
   paymentMethods: {
     card: ['VISA', 'MASTERCARD'],
     wallet: ['APPLE_PAY', 'GOOGLE_PAY'],
@@ -230,13 +232,13 @@ export const previewTransport =
       text: JSON.stringify({
         [scenario === 'legacySession' ? 'tokens' : 'advisedTokens']:
           (EMPTY_PREVIEW_SCENARIOS.includes(scenario) || NATIVE_CARD_PREVIEW_SCENARIOS.includes(scenario)) ? [] : PREVIEW_SAVED,
-        ...(scenario === 'cardFormUnmasked' ? { showCardNumber: true } : {}),
-        ...(scenario === 'cardFormMasked' ? { showCardNumber: false } : {}),
-        ...(scenario === 'sessionNoTerms' ? { showTermsAndConditions: false, usageType: 'ONCE_OFF' } : {}),
-        ...(scenario === 'noFinalScreen' ? { showFinalScreen: false } : {}),
         ...(scenario === 'legacySession'
           ? PREVIEW_LEGACY_CONTEXT
           : PREVIEW_CONTEXT),
+        ...(scenario === 'cardFormUnmasked' ? { uiConfig: { showCardNumber: true } } : {}),
+        ...(scenario === 'cardFormMasked' ? { uiConfig: { showCardNumber: false } } : {}),
+        ...(scenario === 'sessionNoTerms' ? { uiConfig: { showTermsAndConditions: false }, tokenUsageType: 'ONCE_OFF' } : {}),
+        ...(scenario === 'noFinalScreen' ? { uiConfig: { showFinalScreen: false } } : {}),
         tncUrl: 'https://example.com/preview-terms',
       }),
     };
@@ -602,8 +604,8 @@ export default function TokenizationQA() {
                   <Text style={QA_STYLES.helper}>
                     Create the session through the gateway first. Amount,
                     summary and supported card schemes are loaded by the SDK
-                    from Get Session. Terms, confirmation, card number visibility
-                    and token type are also controlled by that session.
+                    from Get Session. UI behaviour comes from uiConfig.
+                    Token usage is set by the backend during session creation.
                   </Text>
                 </>
               )}

@@ -5,8 +5,7 @@ const { createTokenizationClient } = require('../api/TokenizationClient');
 const { registerCardContext } = require('../cardContext');
 const { skipped } = require('./fixtures/consent');
 const { addCardResponse } = require('./fixtures/tokenizationApiSpec');
-const { UsageType } = require('../usageType');
-const action = { outletRef: 'outlet', sessionRef: 'session-1', usageType: UsageType.PERMANENT };
+const action = { outletRef: 'outlet', sessionRef: 'session-1' };
 const url = 'https://sandbox.test/api/outlets/outlet/payment-tokenization-sessions/session-1/cards';
 const verifiedCard = {
   tokenRef: 'card-ref',
@@ -33,46 +32,24 @@ const create = extra => {
   return { getAccessToken, getConsentData, ...startNativeCardTokenization({ client, ...action, getConsentData,
     presentation: { labels: { title: 'Add Card' } }, ...extra }) };
 };
-it.each([UsageType.ONCE_OFF, UsageType.PERMANENT])(
-  'passes %s and consent to the native session endpoint after native validation',
-  async usageType => {
+it.each([undefined, 'PERMANENT', 'ONCE_OFF', 'PRIVATE_INVALID_USAGE_TYPE'])(
+  'uses session-owned card usage without forwarding legacy usageType %s', async usageType => {
     const attempt = create({ usageType });
     expect(native.presentTokenizationCard).toHaveBeenCalledWith(
-      { requestId: id, labels: { title: 'Add Card' } },
-      expect.any(Function),
+      { requestId: id, labels: { title: 'Add Card' } }, expect.any(Function),
     );
     expect(attempt.getAccessToken).not.toHaveBeenCalled();
-    expect(attempt.getConsentData).not.toHaveBeenCalled();
     await ready(id);
     await ready(id);
     expect(attempt.getAccessToken).toHaveBeenCalledTimes(1);
     expect(native.submitTokenizationCard).toHaveBeenCalledTimes(1);
     expect(native.submitTokenizationCard).toHaveBeenCalledWith(id, {
-      url,
-      sessionRef: action.sessionRef,
-      accessToken: 'fixture-fresh-access',
-      usageType,
-      consentData: skipped(),
+      url, sessionRef: action.sessionRef, accessToken: 'fixture-fresh-access', consentData: skipped(),
     });
+    expect(native.submitTokenizationCard.mock.calls[0][1]).not.toHaveProperty('usageType');
     result('Aborted', {});
     await attempt.promise;
     expect(DeviceEventEmitter.addListener.mock.results[0].value.remove).toHaveBeenCalledTimes(1);
-  },
-);
-
-it.each([undefined, 'PRIVATE_INVALID_USAGE_TYPE'])(
-  'returns a sanitized validation error before starting native Card for usageType %s',
-  async usageType => {
-    const attempt = create({ usageType });
-    const outcome = await attempt.promise;
-    expect(outcome.result).toMatchObject({
-      code: 'INVALID_USAGE_TYPE',
-      error: 'usageType must be ONCE_OFF or PERMANENT',
-    });
-    expect(JSON.stringify(outcome)).not.toContain('PRIVATE_INVALID_USAGE_TYPE');
-    expect(native.presentTokenizationCard).not.toHaveBeenCalled();
-    expect(native.submitTokenizationCard).not.toHaveBeenCalled();
-    expect(attempt.getAccessToken).not.toHaveBeenCalled();
   },
 );
 

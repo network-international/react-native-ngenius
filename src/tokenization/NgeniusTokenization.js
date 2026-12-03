@@ -556,7 +556,8 @@ const NgeniusTokenization = ({
       };
       let validatedUsageType;
       try {
-        validatedUsageType = validateUsageType(usageType);
+        // Card usage is set by Create Session and enforced by the backend.
+        if (method !== 'CARD') validatedUsageType = validateUsageType(usageType);
       } catch (error) {
         rejectAction(error);
         return;
@@ -606,7 +607,6 @@ const NgeniusTokenization = ({
             client: sessionClient,
             outletRef,
             sessionRef: tokenizationSessionRef,
-            usageType: validatedUsageType,
             getConsentData,
             isCurrent,
             onVerifying: () => {

@@ -10,6 +10,7 @@ const buildTokenizationHeaders = ({ accessToken }) => {
   return {
     [HEADER_ACCESS_TOKEN]: accessToken,
     [HEADER_CONTENT_TYPE]: JSON_MEDIA_TYPE,
+    Accept: JSON_MEDIA_TYPE,
   };
 };
 

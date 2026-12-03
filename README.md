@@ -107,32 +107,32 @@ following settings from Get Session:
 
 ```json
 {
-  "showTermsAndConditions": true,
-  "showFinalScreen": true,
-  "showCardNumber": true,
-  "usageType": "PERMANENT",
-  "isMcpSelected": false,
-  "offerOnly": []
+  "uiConfig": {
+    "showTermsAndConditions": false,
+    "showFinalScreen": false,
+    "showCardNumber": false
+  },
+  "isMcpEnabled": false
 }
 ```
 
-These are the agreed defaults, using the field names confirmed by the backend team on
-30 November. `isMcpSelected` means **MCP enabled by the merchant**; the SDK normalizes it to
-`mcpEnabled`. It does not represent the shopper's currency selection. New fields can be read
-from the response root or the earlier `sessionParams`/`additionalParams` containers. Root wire
-fields take precedence, including explicit `false`; `sessionParams` wins over `additionalParams`.
-Earlier enum names remain migration fallbacks. See [session settings](docs/session-settings.md).
-The published API specification still lacks the new `show*` fields; these examples are the
-confirmed integration agreement, not captured UAT evidence.
+These are the defaults in [Tokenization API Specification v32](https://networkinternational.atlassian.net/wiki/spaces/NING/pages/5230821378),
+published on 3 December 2026. All three `uiConfig` flags default to `false`.
+`isMcpEnabled` means **MCP enabled by the merchant**; the SDK normalizes it to `mcpEnabled`.
+It does not represent the shopper's currency selection. Canonical `uiConfig` takes precedence
+over the earlier root flags and containers, including when a flag is missing or malformed.
+Earlier names, including `isMcpSelected`, remain migration fallbacks when the corresponding
+canonical field is absent. See [session settings](docs/session-settings.md).
 
-Session `usageType` is sent unchanged on native Add Card and Add Wallet. An invalid explicit type
-blocks Add with `INVALID_USAGE_TYPE`. `showTermsAndConditions: false` hides the notice and sends
-`NOT_COLLECTED` with `skippedByMerchant: true`. Otherwise terms are shown, with acceptance recorded
+The merchant backend sets `tokenUsageType` on Create Session (`PERMANENT` by default, or
+`ONCE_OFF`). Add Card sends only `card` and `consentData`; it does not send `usageType` or require
+the session type to be repeated in Get Session. `uiConfig.showTermsAndConditions: false` hides
+the notice and sends `NOT_COLLECTED` with `skippedByMerchant: true`. With `true`, terms are shown, with acceptance recorded
 on valid native Card Pay or the wallet action. A valid `tncUrl` makes the terms label a link.
 The removed `skipConsent` prop cannot change session policy or append `consentOff` to Get Session.
 
 Submitting a new card automatically selects the newly verified token in the same session.
-The SDK waits for `selected-payment-data` acknowledgement. With `showFinalScreen: true`, it shows
+The SDK waits for `selected-payment-data` acknowledgement. With `uiConfig.showFinalScreen: true`, it shows
 **Payment method selected** for 1.5 seconds before closing and reporting `200` to the merchant.
 With `false`, it closes immediately after acknowledgement. No second selection or Pay tap is
 required. SDK `200` confirms selection; the merchant backend completes payment separately.
@@ -188,10 +188,10 @@ scheme logos. An explicit `card: []` still disables adding a card. In a nonempty
 a missing or malformed list allows nothing for that method. `paymentMethods.wallet` lists the
 allowed wallets; an empty configuration does not enable wallets.
 
-The card-entry form shows grouped digits by default, matching PayPage. Get Session
-can explicitly enable PAN masking with session `showCardNumber: false`. A legacy `maskPaymentInfo: true` (or `'true'`) is also
-read from `order.merchantAttributes.maskPaymentInfo` setting. An absent
-setting or `false` keeps entered digits visible. Saved-card details and CVV remain masked.
+The card-entry form masks PAN by default. Get Session `uiConfig.showCardNumber: true`
+shows grouped input digits; `false` or an omitted flag keeps them masked. Earlier
+`showCardNumber` and `maskPaymentInfo` settings are compatibility fallbacks only when
+`uiConfig` is absent. Saved-card details and CVV remain masked.
 After Pay, the disabled native fields keep their entered values while the request is pending.
 The form clears them when the attempt finishes or the form closes; the current PAN masking
 setting and CVV masking still apply during loading.
@@ -216,7 +216,7 @@ token by comparing the complete before and after lists. It submits
 `PUT /api/outlets/{outletRef}/payment-tokenization-sessions/{sessionRef}/selected-payment-data`
 with `{ tokenRef }` and shows progress while it waits for acknowledgement. For both new and
 saved cards, the SDK reports the result after acknowledgement and the optional confirmation
-controlled by the session’s `showFinalScreen` setting. Payment itself happens later through the merchant backend.
+controlled by the session's `uiConfig.showFinalScreen` setting. Payment itself happens later through the merchant backend.
 If verification or selection fails, the chooser shows the error and remains available when the
 session can still be used. The merchant backend uses the confirmed session reference to start payment.
 
@@ -228,7 +228,7 @@ This route and `{ tokenRef, currency }` example are documented in the
 UAT route validation returned the expected `400 tokenNotInSession` for a token outside a fresh
 empty session. Successful selection and currency persistence still require an eligible token
 and configured outlet. The checkout UI does not yet offer MCP currency selection.
-Get Session's boolean `isMcpSelected` means merchant MCP enablement and is normalized to
+Get Session's boolean `isMcpEnabled` (earlier alias `isMcpSelected`) means merchant MCP enablement and is normalized to
 `mcpEnabled`. It does not supply the shopper's selected currency, a currency list, a quote or
 transaction-level eligibility. See [wallet and MCP delivery dependencies](docs/wallet-mcp-delivery.md).
 
@@ -271,8 +271,8 @@ request timeouts are returned as a sanitized `REQUEST_TIMEOUT` error.
 
 ## POC status
 
-- SimpleIntegration has a short-lived Access-Token input and an offline UI preview. Live consent
-  and token usage come from Get Session. An empty token list or an omitted `tncUrl` is valid.
+- SimpleIntegration has a short-lived Access-Token input and an offline UI preview. Live visibility and consent come from Get Session;
+  token usage is set by the merchant backend during Create Session. An empty token list or an omitted `tncUrl` is valid.
 - iOS and Android submit Add Card from the native form. PAN and CVV remain native. The SDK receives
   allowlisted token list fields. Custom JS transports support the offline chooser, where the native
   form can open, cancel, and preview verification and selection without sending HTTP.

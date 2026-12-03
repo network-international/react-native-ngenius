@@ -41,7 +41,7 @@ const session = () => createTokenizationSession.mock.results[createTokenizationS
 const sessionPaymentMethods = { card: ['VISA'], wallet: ['GOOGLE_PAY', 'APPLE_PAY'] };
 const defaultClient = () => ({
   createSession: jest.fn(),
-  getSession: jest.fn().mockResolvedValue({ tokens: [], tncUrl: 'https://backend.example/terms', paymentMethods: sessionPaymentMethods, amount: { currencyCode: 'AED' } }),
+  getSession: jest.fn().mockResolvedValue({ tokens: [], tncUrl: 'https://backend.example/terms', paymentMethods: sessionPaymentMethods, amount: { currencyCode: 'AED' }, uiConfig: { showTermsAndConditions: true } }),
   supportsAddWallet: true,
   addWallet: jest.fn(async ({ walletType }) => ({ tokens: [wallet(walletType)] })),
   selectToken: jest.fn().mockResolvedValue({ status: 'SELECTED' }),
@@ -189,7 +189,7 @@ it('keeps server showTermsAndConditions=false consent NOT_COLLECTED with a reque
 it.each([undefined, 'javascript:alert(1)'])('preserves the existing optional-URL contract without inventing terms (%p)', async tncUrl => {
   await open({ tokenizationClient: {
     ...defaultClient(),
-    getSession: jest.fn().mockResolvedValue({ tokens: [], tncUrl, paymentMethods: sessionPaymentMethods, amount: { currencyCode: 'AED' } }),
+    getSession: jest.fn().mockResolvedValue({ tokens: [], tncUrl, paymentMethods: sessionPaymentMethods, amount: { currencyCode: 'AED' }, uiConfig: { showTermsAndConditions: true } }),
   } });
   expect(screen().consent.url).toBeNull();
   await select('GOOGLE_PAY');
@@ -235,7 +235,7 @@ it('rejects stale consent-mode and terms-context handlers before recording accep
   await act(async () => { screen().onRetrySavedTokens(); await flush(); });
   await act(async () => { skippedClick('CARD'); await flush(); });
   const oldTermsClick = screen().onSelectMethod;
-  props.tokenizationClient.getSession.mockResolvedValue({ tokens: [], tncUrl: 'https://new.example/terms' });
+  props.tokenizationClient.getSession.mockResolvedValue({ tokens: [], tncUrl: 'https://new.example/terms', uiConfig: { showTermsAndConditions: true } });
   await act(async () => { screen().onRetrySavedTokens(); await flush(); });
   await act(async () => { oldTermsClick('CARD'); await flush(); });
   await select('CARD');
@@ -356,7 +356,7 @@ it.each(['outlet', 'reopen'])('keeps saving terms on the active order snapshot u
   await update({ orderDetails: recurring, language: 'ar' });
   expect(screen().language).toBe('ar');
   expect(screen().consent.key).toBeUndefined();
-  props.tokenizationClient.getSession.mockResolvedValue({ tokens: [], tncUrl: 'https://new.example/terms' });
+  props.tokenizationClient.getSession.mockResolvedValue({ tokens: [], tncUrl: 'https://new.example/terms', uiConfig: { showTermsAndConditions: true } });
   await act(async () => { screen().onRetrySavedTokens(); await flush(); });
   expect(screen().consent).toMatchObject({ key: undefined, url: 'https://new.example/terms' });
 

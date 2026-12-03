@@ -1,0 +1,68 @@
+{
+  "advisedTokens": [
+    {
+      "tokenRef": "01a23b17-a826-710e-856c-f691f7673fb4",
+      "type": "CARD",
+      "status": "VERIFIED",
+      "usageType": "PERMANENT",
+      "authType": "NON_AUTHENTICATED",
+      "consentStatus": "NOT_COLLECTED",
+      "cardDetails": {
+        "scheme": "MASTERCARD",
+        "last4": "0008",
+        "expiry": "2039-01",
+        "cardholderName": "Mr Something"
+      }
+    }
+  ],
+  "tncUrl": "https://example.com/?demo=tokenization&locale=en#terms",
+  "paymentMethods": {
+    "card": [
+      "MASTERCARD",
+      "VISA"
+    ]
+  },
+  "orderDetails": {
+    "action": "PURCHASE",
+    "amount": {
+      "currencyCode": "AED",
+      "value": "10025",
+      "formattedValue": "100.25"
+    },
+    "orderSummary": {
+      "items": [
+        {
+          "description": "Wireless headphones",
+          "totalPrice": {
+            "currencyCode": "AED",
+            "value": "9000",
+            "formattedValue": "90.00"
+          },
+          "quantity": 1,
+          "category": "Electronics"
+        }
+      ],
+      "shipping": {
+        "currencyCode": "AED",
+        "value": "500",
+        "formattedValue": "5.00"
+      },
+      "tax": {
+        "currencyCode": "AED",
+        "value": "525",
+        "formattedValue": "5.25"
+      },
+      "total": {
+        "currencyCode": "AED",
+        "value": "10025",
+        "formattedValue": "100.25"
+      }
+    }
+  },
+  "isMcpEnabled": true,
+  "uiConfig": {
+    "showTermsAndConditions": true,
+    "showFinalScreen": true,
+    "showCardNumber": false
+  }
+}

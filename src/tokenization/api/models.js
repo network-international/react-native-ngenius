@@ -271,13 +271,19 @@ const parseTokenizationSession = value => {
   if (hasSessionParams(value)) {
     session.sessionParams = resolveSessionParams(value);
     session.mcpEnabled = session.sessionParams.mcpEnabled;
+    if (value.uiConfig !== undefined) {
+      const { showTermsAndConditions, showFinalScreen, showCardNumber } = session.sessionParams;
+      session.uiConfig = { showTermsAndConditions, showFinalScreen, showCardNumber };
+    }
+    if (value.tokenUsageType !== undefined) session.tokenUsageType = session.sessionParams.usageType;
   }
   const maskPaymentInfo = value.maskPaymentInfo ?? value.order?.merchantAttributes?.maskPaymentInfo;
   if (maskPaymentInfo === true || maskPaymentInfo === 'true') session.maskPaymentInfo = true;
   if (maskPaymentInfo === false || maskPaymentInfo === 'false') session.maskPaymentInfo = false;
   // Keep the wire alias for compatibility. It means merchant MCP enablement;
   // selected currency, transaction eligibility and quotes are separate data.
-  if (typeof value.isMcpSelected === 'boolean') session.isMcpSelected = value.isMcpSelected;
+  if (value.isMcpEnabled !== undefined) session.isMcpEnabled = session.mcpEnabled;
+  else if (typeof value.isMcpSelected === 'boolean') session.isMcpSelected = value.isMcpSelected;
   if (value.paymentMethods !== undefined) session.paymentMethods = copyPaymentMethods(value.paymentMethods);
   // Amount and orderSummary come from orderDetails. Top-level amount and orderSummary
   // are a legacy UAT shape, read only when orderDetails is absent.

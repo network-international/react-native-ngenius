@@ -152,7 +152,7 @@ it('uses distinct fixtures for invalid initialization, expiry during selection, 
   await expect(previewTransport('expired')(put)).resolves.toEqual({ status: 401 });
   expect(JSON.parse((await previewTransport('new')(get)).text).advisedTokens).toEqual([]);
   expect(JSON.parse((await previewTransport('cardFormUnmasked')(get)).text))
-    .toMatchObject({ advisedTokens: [], showCardNumber: true });
+    .toMatchObject({ advisedTokens: [], uiConfig: { showCardNumber: true } });
   const legacy = JSON.parse((await previewTransport('legacySession')(get)).text);
   expect(legacy).toMatchObject({ amount: { currencyCode: 'AED', value: 100 }, paymentMethods: { card: ['VISA', 'MASTERCARD'] } });
   expect(legacy.tokens).toHaveLength(2);

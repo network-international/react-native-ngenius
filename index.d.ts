@@ -185,7 +185,7 @@ export interface TokenizationTokenList {
  * the top level of the response.
  */
 export interface TokenizationSession extends TokenizationTokenList, TokenizationSessionParameters {
-  /** Normalized settings, including mcpEnabled derived from wire isMcpSelected. */
+  /** Normalized settings, including mcpEnabled derived from wire isMcpEnabled. */
   sessionParams?: TokenizationSessionParameters;
   /** Transitional response container accepted until backend naming is finalized. */
   additionalParams?: TokenizationSessionParameters;
@@ -194,7 +194,7 @@ export interface TokenizationSession extends TokenizationTokenList, Tokenization
    * When supplied, only listed methods are offered; an empty or missing list allows none.
    */
   paymentMethods?: { card?: string[]; wallet?: string[] };
-  /** Legacy fallback used when showCardNumber is absent; false or absent shows input digits. */
+  /** Legacy fallback only without uiConfig or an earlier card-number flag. Omitted policy masks PAN. */
   maskPaymentInfo?: boolean;
   /** Optional checkout amount supplied by Get Session. */
   amount?: TokenizationMoney;
@@ -330,31 +330,46 @@ export interface TokenizationModeConfig {
   blur?: 'on' | 'off';
 }
 
-/** Get Session behaviour fields. Also accepts the earlier settings containers during migration. */
-export interface TokenizationSessionParameters {
-  /** Default true. Acceptance is collected on the native Card Pay or wallet action. */
+export interface TokenizationUiConfig {
+  /** Defaults false when omitted. */
   showTermsAndConditions?: boolean;
-  /** Default true. Brief confirmation after selection acknowledgement, then merchant result 200. */
+  /** Defaults false when omitted. */
   showFinalScreen?: boolean;
-  /** Default true. False masks native PAN input; CVV and saved card details stay masked. */
+  /** Defaults false when omitted; true shows native PAN digits. */
   showCardNumber?: boolean;
-  /** Default PERMANENT. Sent as usageType on native Add Card or Add Wallet. */
+}
+
+/** Get Session behaviour fields. Earlier names remain migration fallbacks. */
+export interface TokenizationSessionParameters {
+  /** Canonical UI configuration, with all three flags defaulting to false. */
+  uiConfig?: TokenizationUiConfig;
+  /** Merchant MCP enablement, default false. */
+  isMcpEnabled?: boolean;
+  /** Set by the merchant backend on Create Session. Add Card does not send a usage override. */
+  tokenUsageType?: UsageType;
+  /** @deprecated Use uiConfig.showTermsAndConditions. Acceptance is collected on the native Card Pay or wallet action. */
+  showTermsAndConditions?: boolean;
+  /** @deprecated Use uiConfig.showFinalScreen. Brief confirmation after selection acknowledgement, then merchant result 200. */
+  showFinalScreen?: boolean;
+  /** @deprecated Use uiConfig.showCardNumber. False masks native PAN input; CVV and saved card details stay masked. */
+  showCardNumber?: boolean;
+  /** @deprecated Legacy wallet adapter setting. Card usage is owned by Create Session tokenUsageType. */
   usageType?: UsageType;
-  /** Wire name for merchant MCP enablement, default false. Does not represent a shopper selection. */
+  /** @deprecated Earlier merchant MCP enablement name. Use isMcpEnabled. */
   isMcpSelected?: boolean;
   /** Normalized MCP enablement. Currency options, quotes and transaction eligibility are separate data. */
   mcpEnabled?: boolean;
   /** Backend restrictions; the SDK displays the effective paymentMethods from Get Session. */
   offerOnly?: string[];
-  /** @deprecated Compatibility with the earlier session payload. Use showTermsAndConditions. */
+  /** @deprecated Compatibility with the earlier session payload. Use uiConfig.showTermsAndConditions. */
   termsAndConditions?: 'show' | 'no_show';
-  /** @deprecated Use showFinalScreen. */
+  /** @deprecated Use uiConfig.showFinalScreen. */
   finalScreen?: 'show' | 'no_show';
-  /** @deprecated Use showCardNumber. */
+  /** @deprecated Use uiConfig.showCardNumber. */
   cardNumber?: 'show' | 'hide';
-  /** @deprecated Use usageType. */
+  /** @deprecated Set tokenUsageType on Create Session. */
   tokenType?: UsageType;
-  /** @deprecated Wire isMcpSelected now controls merchant MCP enablement. */
+  /** @deprecated Wire isMcpEnabled controls merchant MCP enablement. */
   mcp?: 'enabled' | 'disabled';
 }
 
