@@ -18,7 +18,8 @@ import {
   NgeniusTokenization,
   createTokenizationClient,
 } from '@network-international/react-native-ngenius';
-const { registerCardContext } = require('../../src/tokenization/cardContext');
+// The offline-only native fixture uses the installed package's context registry.
+const { registerCardContext } = require('@network-international/react-native-ngenius/src/tokenization/cardContext');
 
 const PREVIEW_SESSION_REF = 'preview-session';
 const PREVIEW_BASE = 'https://offline-preview.invalid';
@@ -74,6 +75,7 @@ const PREVIEW_SCENARIOS = [
   { id: 'cardFormMasked', label: 'Session: card number hidden' },
   { id: 'sessionNoTerms', label: 'Session: no terms · once-off token' },
   { id: 'noFinalScreen', label: 'Session: no final screen' },
+  { id: 'showFinalScreen', label: 'Session: show confirmation screen' },
   { id: 'legacySession', label: 'Legacy top-level Get Session fields' },
 ];
 const NATIVE_CARD_PREVIEW_SCENARIOS = ['cardForm', 'cardFormUnmasked', 'cardFormMasked', 'sessionNoTerms'];
@@ -177,7 +179,7 @@ const QA_STYLES = {
 // Offline mock of the Get Session checkout context, shaped like the Tokenization API
 // Specification. Not a live UAT response.
 const PREVIEW_CONTEXT = {
-  uiConfig: { showTermsAndConditions: true, showFinalScreen: true, showCardNumber: true },
+  uiConfig: { showTermsAndConditions: true, showCardNumber: true },
   isMcpEnabled: false,
   paymentMethods: {
     card: ['VISA', 'MASTERCARD'],
@@ -239,6 +241,7 @@ export const previewTransport =
         ...(scenario === 'cardFormMasked' ? { uiConfig: { showCardNumber: false } } : {}),
         ...(scenario === 'sessionNoTerms' ? { uiConfig: { showTermsAndConditions: false }, tokenUsageType: 'ONCE_OFF' } : {}),
         ...(scenario === 'noFinalScreen' ? { uiConfig: { showFinalScreen: false } } : {}),
+        ...(scenario === 'showFinalScreen' ? { uiConfig: { ...PREVIEW_CONTEXT.uiConfig, showFinalScreen: true } } : {}),
         tncUrl: 'https://example.com/preview-terms',
       }),
     };

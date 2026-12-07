@@ -11,6 +11,8 @@ jest.mock('@network-international/react-native-ngenius', () => ({
   NgeniusTokenization: 'NgeniusTokenization',
   createTokenizationClient: jest.fn(() => ({})),
 }), { virtual: true });
+jest.mock('@network-international/react-native-ngenius/src/tokenization/cardContext',
+  () => require('../cardContext'), { virtual: true });
 const React = require('react');
 const renderer = require('react-test-renderer');
 const { act } = renderer;
@@ -108,6 +110,7 @@ it('drives the offline session preview and closes after confirmed selection', as
   expect(session.paymentMethods).toEqual({ card: ['VISA', 'MASTERCARD'], wallet: ['APPLE_PAY', 'GOOGLE_PAY'] });
   expect(session.orderDetails).toMatchObject({ action: 'AUTH', amount: { currencyCode: 'AED', value: 1500 } });
   expect(session.orderDetails).not.toHaveProperty('paymentMethods');
+  expect(session.uiConfig).not.toHaveProperty('showFinalScreen');
   expect(session).not.toHaveProperty('tokens');
   expect(session).not.toHaveProperty('amount');
   expect(screen.props.order).toBeUndefined();
@@ -151,6 +154,10 @@ it('uses distinct fixtures for invalid initialization, expiry during selection, 
   await expect(previewTransport('expired')(get)).resolves.toMatchObject({ status: 200 });
   await expect(previewTransport('expired')(put)).resolves.toEqual({ status: 401 });
   expect(JSON.parse((await previewTransport('new')(get)).text).advisedTokens).toEqual([]);
+  expect(JSON.parse((await previewTransport('new')(get)).text).uiConfig)
+    .not.toHaveProperty('showFinalScreen');
+  expect(JSON.parse((await previewTransport('showFinalScreen')(get)).text).uiConfig)
+    .toMatchObject({ showFinalScreen: true, showTermsAndConditions: true, showCardNumber: true });
   expect(JSON.parse((await previewTransport('cardFormUnmasked')(get)).text))
     .toMatchObject({ advisedTokens: [], uiConfig: { showCardNumber: true } });
   const legacy = JSON.parse((await previewTransport('legacySession')(get)).text);

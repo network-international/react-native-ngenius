@@ -62,3 +62,6 @@ SimpleIntegration/src/config.js
 
 # Local QA output and tooling
 /qa-local/
+
+# Versioned SDK package artifacts are attached to the release, not committed.
+/artifacts/npm/

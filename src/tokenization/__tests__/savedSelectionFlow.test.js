@@ -1170,6 +1170,44 @@ it('checks explicit Apple networks before offering tokenization and does not bro
 });
 
 
+it.each([
+  ['ios', 'saved card'], ['ios', 'new card'], ['android', 'saved card'], ['android', 'new card'],
+])('skips confirmation by default for %s %s and returns one 200 only after acknowledgement', async (platform, method) => {
+  const { Platform } = require('react-native');
+  const previous = Platform.OS;
+  Platform.OS = platform;
+  try {
+    const client = defaultClient();
+    const acknowledgement = deferred();
+    client.getSession.mockResolvedValue({ tokens: method === 'new card' ? [] : [card] });
+    client.selectToken.mockReturnValue(acknowledgement.promise);
+    if (method === 'new card') {
+      startNativeCardTokenization.mockReturnValue({
+        promise: Promise.resolve({ state: 'SUCCESS', updatedTokenList: { tokens: [card] } }), cancel: jest.fn(),
+      });
+    }
+    await open({ tokenizationClient: client });
+    if (method === 'new card') {
+      await act(async () => { screen().onSelectMethod('CARD'); await flush(); });
+    } else {
+      await confirm();
+    }
+    expect(screen().selectionStatus).toBe('submitting');
+    await advance(5000);
+    expect(props.onResult).not.toHaveBeenCalled();
+    await act(async () => { acknowledgement.resolve({ status: 'SELECTED' }); await flush(); });
+    expect(screen().selectionStatus).not.toBe('confirmed');
+    expect(modal().visible).toBe(false);
+    expect(jest.getTimerCount()).toBe(0);
+    expect(props.onResult).toHaveBeenCalledTimes(1);
+    expect(props.onResult).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 200, sessionID: 'session-1' }));
+    expect(props.onCancel).not.toHaveBeenCalled();
+    expect(client.selectToken).toHaveBeenCalledTimes(1);
+    await advance(5000);
+    expect(props.onResult).toHaveBeenCalledTimes(1);
+  } finally { Platform.OS = previous; }
+});
+
 it.each(['ios', 'android'])('shows opted-in confirmation only after acknowledgement, then returns exactly one 200 on %s', async platform => {
   const { Platform } = require('react-native');
   const previous = Platform.OS;
