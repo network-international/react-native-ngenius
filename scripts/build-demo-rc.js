@@ -39,6 +39,25 @@ if (platform === 'android') {
     path.join(app, 'android'), 'android-release-build.log');
 } else {
   if (process.platform !== 'darwin') throw new Error('An iOS simulator build requires macOS and Xcode.');
+  const reactNative = path.join(app, 'node_modules', 'react-native');
+  const reactNativeVersion = JSON.parse(fs.readFileSync(path.join(reactNative, 'package.json'), 'utf8')).version;
+  if (reactNativeVersion === '0.70.3') {
+    const boostPodspec = path.join(reactNative, 'third-party-podspecs', 'boost.podspec');
+    const original = fs.readFileSync(boostPodspec, 'utf8');
+    const archive = 'https://archives.boost.io/release/1.76.0/source/boost_1_76_0.tar.bz2';
+    const retiredArchive = 'https://boostorg.jfrog.io/artifactory/main/release/1.76.0/source/boost_1_76_0.tar.bz2';
+    const checksum = 'f0397ba6e982c4450f27bf32a2a83292aba035b827a5623a14636ea583318c41';
+    if (!original.includes("spec.version = '1.76.0'") || !original.includes(checksum) ||
+        (!original.includes(retiredArchive) && !original.includes(archive))) {
+      throw new Error('Unexpected RN 0.70.3 Boost podspec; review it before changing a dependency source.');
+    }
+    // The retired JFrog download is replaced with Boost's official archive.
+    // Keep the exact Boost version and upstream archive SHA-256 unchanged.
+    if (original.includes(retiredArchive)) {
+      fs.writeFileSync(boostPodspec, original.replace(retiredArchive, archive));
+    }
+    console.log('RN 0.70.3 demo: Boost 1.76.0 uses the official archive with its unchanged upstream SHA-256.');
+  }
   run('pod', ['install', '--no-repo-update'], path.join(app, 'ios'), 'ios-pod-install.log');
   env.FORCE_BUNDLING = '1';
   env.EXTRA_PACKAGER_ARGS = `--config ${path.join(app, 'metro.config.js')}`;
