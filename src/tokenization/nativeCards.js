@@ -3,7 +3,6 @@ const { cardContextFor } = require('./cardContext');
 const { serializeConsentData } = require('./consentData');
 const { parseSavedTokensResponse } = require('./api/models');
 const { validReference } = require('./api/endpoints');
-const { validateUsageType } = require('./usageType');
 const { VERIFICATION_STATES } = require('./verificationStates');
 const { apiErrorResult } = require('./session');
 const { httpStatusOf } = require('./paymentOutcome');
@@ -20,7 +19,6 @@ export const startNativeCardTokenization = ({
   client,
   outletRef,
   sessionRef,
-  usageType,
   getConsentData,
   presentation,
   isCurrent = () => true,
@@ -53,12 +51,6 @@ export const startNativeCardTokenization = ({
     }
     finish({ state: VERIFICATION_STATES.READY });
   };
-  try {
-    validateUsageType(usageType);
-  } catch (error) {
-    finish(failure(error.code, error.message));
-    return { promise, cancel };
-  }
   if (!validReference(sessionRef)) {
     finish(failure('INVALID_SESSION_REF', 'Session reference is required'));
     return { promise, cancel };
@@ -104,7 +96,6 @@ export const startNativeCardTokenization = ({
             url,
             accessToken,
             sessionRef,
-            usageType,
             consentData,
           });
         } catch (error) {

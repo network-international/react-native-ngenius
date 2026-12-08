@@ -32,7 +32,7 @@ describe('session payment selection', () => {
     expect(send.mock.calls[0][0]).toEqual({
       url: `${BASE_URL}/api/outlets/outlet%201%2Fa/payment-tokenization-sessions/session-1/selected-payment-data`,
       method: 'PUT',
-      headers: { 'Access-Token': 'fixture-access-1', 'Content-Type': 'application/json' },
+      headers: { 'Access-Token': 'fixture-access-1', 'Content-Type': 'application/json', Accept: 'application/json' },
       body: { tokenRef },
       responseMode: 'status-only',
       signal: expect.objectContaining({ aborted: false }),
@@ -192,7 +192,7 @@ describe('session payment selection', () => {
     await expect(client.selectToken({ ...args, currency: 'USD' })).resolves.toEqual({ status: 'SELECTED' });
     expect(readBody).not.toHaveBeenCalled();
     expect(fetchImpl).toHaveBeenCalledWith(`${BASE_URL}/api/outlets/outlet-1/payment-tokenization-sessions/session-1/selected-payment-data`, {
-      method: 'PUT', headers: { 'Access-Token': 'fixture-access', 'Content-Type': 'application/json' },
+      method: 'PUT', headers: { 'Access-Token': 'fixture-access', 'Content-Type': 'application/json', Accept: 'application/json' },
       body: JSON.stringify({ tokenRef, currency: 'USD' }),
       signal: expect.objectContaining({ aborted: false }),
     });

@@ -62,10 +62,4 @@ public class TokenizationCardValidationTest {
             assertFalse(TokenizationCardValidation.validEndpoint(invalid, "session-1"));
         }
     }
-    @Test public void acceptsOnlyTheSupportedUsageTypes() {
-        assertTrue(TokenizationCardValidation.validUsageType("ONCE_OFF"));
-        assertTrue(TokenizationCardValidation.validUsageType("PERMANENT"));
-        assertFalse(TokenizationCardValidation.validUsageType(null));
-        assertFalse(TokenizationCardValidation.validUsageType("UNKNOWN"));
-    }
 }

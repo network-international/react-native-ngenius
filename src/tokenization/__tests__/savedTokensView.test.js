@@ -369,3 +369,27 @@ it.each([
   await renderScreen({ savedTokens: { tokens: [{ ...verified, cardDetails: { ...verified.cardDetails, scheme } }] } });
   expect(byId(`scheme-icon-${icon}`)).toHaveLength(1);
 });
+
+
+it('shows acknowledged selection confirmation with no payment claim or active method controls', async () => {
+  const props = await renderScreen({ modeConfig: { presentation: 'fullscreen' }, selectionStatus: 'confirmed', savedTokens: { tokens: [verified], loading: false },
+    orderSummary: { amount: { text: 'AED 15.00' } } });
+  expect(byId('selection-status-confirmed')).toHaveLength(1);
+  expect(JSON.stringify(tree.toJSON())).toContain('Payment method selected');
+  expect(byId('tokenization-method-list')).toHaveLength(0);
+  expect(byId('tokenization-confirm-saved')).toHaveLength(0);
+  const close = byId('tokenization-cancel')[0];
+  expect(close.props.disabled).toBe(true);
+  act(() => close.props.onPress());
+  expect(props.onCancel).not.toHaveBeenCalled();
+});
+
+
+it('animates acknowledged confirmation only after reduced-motion readiness allows it', async () => {
+  AccessibilityInfo.isReduceMotionEnabled.mockResolvedValue(false);
+  Animated.timing.mockClear();
+  await renderScreen({ selectionStatus: 'confirmed' });
+  expect(Animated.timing).toHaveBeenCalledWith(expect.anything(), {
+    toValue: 1, duration: 300, useNativeDriver: true,
+  });
+});
