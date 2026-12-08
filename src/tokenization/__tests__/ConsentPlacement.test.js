@@ -41,7 +41,7 @@ const session = () => createTokenizationSession.mock.results[createTokenizationS
 const sessionPaymentMethods = { card: ['VISA'], wallet: ['GOOGLE_PAY', 'APPLE_PAY'] };
 const defaultClient = () => ({
   createSession: jest.fn(),
-  getSession: jest.fn().mockResolvedValue({ tokens: [], tncUrl: 'https://backend.example/terms', paymentMethods: sessionPaymentMethods, amount: { currencyCode: 'AED' } }),
+  getSession: jest.fn().mockResolvedValue({ tokens: [], tncUrl: 'https://backend.example/terms', paymentMethods: sessionPaymentMethods, amount: { currencyCode: 'AED' }, uiConfig: { showTermsAndConditions: true } }),
   supportsAddWallet: true,
   addWallet: jest.fn(async ({ walletType }) => ({ tokens: [wallet(walletType)] })),
   selectToken: jest.fn().mockResolvedValue({ status: 'SELECTED' }),
@@ -83,13 +83,15 @@ afterEach(() => {
   jest.useRealTimers();
 });
 
-it.each([undefined, false, true])('loads consent context without collecting acceptance on open (skipConsent=%p)', async skipConsent => {
-  await open({ skipConsent });
+it.each([true, false])('loads consent from Get Session without acceptance on open (%s)', async showTermsAndConditions => {
+  const client = defaultClient();
+  client.getSession.mockResolvedValue({ tokens: [], tncUrl: 'https://backend.example/terms', showTermsAndConditions });
+  await open({ tokenizationClient: client });
   expect(props.tokenizationClient.createSession).not.toHaveBeenCalled();
   expect(props.tokenizationClient.getSession).toHaveBeenCalledWith({
-    outletRef: 'outlet', sessionRef: 'session-1', skipConsent: skipConsent === true,
+    outletRef: 'outlet', sessionRef: 'session-1',
   });
-  expect(screen().consent).toEqual(skipConsent === true ? null : { key: undefined, url: 'https://backend.example/terms', diagnostic: undefined });
+  expect(screen().consent).toEqual(showTermsAndConditions === false ? null : { key: undefined, url: 'https://backend.example/terms', diagnostic: undefined });
   expect(screen().onConsentChange).toBeUndefined();
   expect(session().acceptanceTimestamp()).toBeUndefined();
 });
@@ -121,7 +123,11 @@ it.each([
   const capture = deferred();
   const fn = method === 'APPLE_PAY' ? captureApplePayToken : captureGooglePayToken;
   fn.mockReturnValueOnce(capture.promise);
-  await open({ modeConfig: { tokenType } });
+  const client = defaultClient();
+  const response = await client.getSession();
+  client.getSession.mockResolvedValue({ ...response, usageType: tokenType });
+  client.getSession.mockClear();
+  await open({ tokenizationClient: client });
   jest.setSystemTime(new Date('2026-11-06T08:02:00.000Z'));
   const click = screen().onSelectMethod;
   await act(async () => { click(method); click(method); await flush(); });
@@ -164,10 +170,12 @@ it.each(['APPLE_PAY', 'GOOGLE_PAY'])('hides session-allowed %s while wallet toke
   expect(session().acceptanceTimestamp()).toBeUndefined();
 });
 
-it('keeps skipConsent NOT_COLLECTED with a request-time timestamp and no terms/locale', async () => {
+it('keeps server showTermsAndConditions=false consent NOT_COLLECTED with a request-time timestamp and no terms/locale', async () => {
   const capture = deferred();
   captureGooglePayToken.mockReturnValueOnce(capture.promise);
-  await open({ skipConsent: true, language: 'ar' });
+  const client = defaultClient();
+  client.getSession.mockResolvedValue({ tokens: [], paymentMethods: sessionPaymentMethods, amount: { currencyCode: 'AED' }, showTermsAndConditions: false });
+  await open({ tokenizationClient: client, language: 'ar', skipConsent: false });
   await select('GOOGLE_PAY');
   expect(session().acceptanceTimestamp()).toBeUndefined();
   jest.setSystemTime(new Date('2026-11-06T08:07:00.000Z'));
@@ -181,7 +189,7 @@ it('keeps skipConsent NOT_COLLECTED with a request-time timestamp and no terms/l
 it.each([undefined, 'javascript:alert(1)'])('preserves the existing optional-URL contract without inventing terms (%p)', async tncUrl => {
   await open({ tokenizationClient: {
     ...defaultClient(),
-    getSession: jest.fn().mockResolvedValue({ tokens: [], tncUrl, paymentMethods: sessionPaymentMethods, amount: { currencyCode: 'AED' } }),
+    getSession: jest.fn().mockResolvedValue({ tokens: [], tncUrl, paymentMethods: sessionPaymentMethods, amount: { currencyCode: 'AED' }, uiConfig: { showTermsAndConditions: true } }),
   } });
   expect(screen().consent.url).toBeNull();
   await select('GOOGLE_PAY');
@@ -219,12 +227,15 @@ it('ignores loading, unavailable method and prior-launch click handlers without 
 });
 
 it('rejects stale consent-mode and terms-context handlers before recording acceptance', async () => {
-  await open({ skipConsent: true });
+  const client = defaultClient();
+  client.getSession.mockResolvedValue({ tokens: [], showTermsAndConditions: false });
+  await open({ tokenizationClient: client });
   const skippedClick = screen().onSelectMethod;
-  await update({ skipConsent: false });
+  client.getSession.mockResolvedValue({ tokens: [], tncUrl: 'https://backend.example/terms', showTermsAndConditions: true });
+  await act(async () => { screen().onRetrySavedTokens(); await flush(); });
   await act(async () => { skippedClick('CARD'); await flush(); });
   const oldTermsClick = screen().onSelectMethod;
-  props.tokenizationClient.getSession.mockResolvedValue({ tokens: [], tncUrl: 'https://new.example/terms' });
+  props.tokenizationClient.getSession.mockResolvedValue({ tokens: [], tncUrl: 'https://new.example/terms', uiConfig: { showTermsAndConditions: true } });
   await act(async () => { screen().onRetrySavedTokens(); await flush(); });
   await act(async () => { oldTermsClick('CARD'); await flush(); });
   await select('CARD');
@@ -345,7 +356,7 @@ it.each(['outlet', 'reopen'])('keeps saving terms on the active order snapshot u
   await update({ orderDetails: recurring, language: 'ar' });
   expect(screen().language).toBe('ar');
   expect(screen().consent.key).toBeUndefined();
-  props.tokenizationClient.getSession.mockResolvedValue({ tokens: [], tncUrl: 'https://new.example/terms' });
+  props.tokenizationClient.getSession.mockResolvedValue({ tokens: [], tncUrl: 'https://new.example/terms', uiConfig: { showTermsAndConditions: true } });
   await act(async () => { screen().onRetrySavedTokens(); await flush(); });
   expect(screen().consent).toMatchObject({ key: undefined, url: 'https://new.example/terms' });
 

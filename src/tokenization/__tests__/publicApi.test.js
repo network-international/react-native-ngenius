@@ -53,8 +53,13 @@ describe('public SDK exports', () => {
   });
 });
 
- it('declares the sole consent prop and keeps wire adapters internal', () => {
+ it('keeps consent in session parameters and keeps wire adapters internal', () => {
   const declarations = fs.readFileSync(path.join(__dirname, '../../../index.d.ts'), 'utf8');
-  expect(declarations).toContain('skipConsent?: boolean');
+  expect(declarations).not.toContain('skipConsent?: boolean');
+  expect(declarations).toContain('showTermsAndConditions?: boolean');
+  expect(declarations).toContain('showCardNumber?: boolean');
+  expect(declarations).toContain('showFinalScreen?: boolean');
+  expect(declarations).toContain('mcpEnabled?: boolean');
+  expect(declarations).toContain('usageType?: UsageType');
   expect(declarations).not.toMatch(/consentOff|buildConsentData|mapConsentRequest/);
  });

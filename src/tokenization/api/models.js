@@ -1,4 +1,5 @@
 const { supportedTermsUrl } = require('../termsUrl');
+const { resolveSessionParams, hasSessionParams } = require('../sessionParams');
 const { REFERENCE_PATTERN } = require('./endpoints');
 
 const TOKEN_TYPES = ['CARD', 'WALLET'];
@@ -220,14 +221,19 @@ const copySessionAmount = amount => {
 
 const isRecord = value => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 
-// A supplied but malformed paymentMethods stays present with no usable lists,
-// so it never widens to the defaults used when the field is absent.
+// Preserve a genuinely empty configuration for the card-form fallback, while
+// keeping malformed configurations explicitly restricted after normalization.
 const copyPaymentMethods = value => {
   const methods = {};
-  if (!isRecord(value)) return methods;
+  if (!isRecord(value)) return { card: [], wallet: [] };
   for (const kind of ['card', 'wallet']) {
-    if (Array.isArray(value[kind])) methods[kind] = value[kind].filter(entry => typeof entry === 'string');
+    if (Object.prototype.hasOwnProperty.call(value, kind)) {
+      methods[kind] = Array.isArray(value[kind])
+        ? value[kind].filter(entry => typeof entry === 'string')
+        : [];
+    }
   }
+  if (Object.keys(value).length > 0 && Object.keys(methods).length === 0) return { card: [], wallet: [] };
   return methods;
 };
 
@@ -262,9 +268,22 @@ const copyOrderContext = (source, session) => {
 
 const parseTokenizationSession = value => {
   const session = parseSavedTokensResponse(value);
+  if (hasSessionParams(value)) {
+    session.sessionParams = resolveSessionParams(value);
+    session.mcpEnabled = session.sessionParams.mcpEnabled;
+    if (value.uiConfig !== undefined) {
+      const { showTermsAndConditions, showFinalScreen, showCardNumber } = session.sessionParams;
+      session.uiConfig = { showTermsAndConditions, showFinalScreen, showCardNumber };
+    }
+    if (value.tokenUsageType !== undefined) session.tokenUsageType = session.sessionParams.usageType;
+  }
   const maskPaymentInfo = value.maskPaymentInfo ?? value.order?.merchantAttributes?.maskPaymentInfo;
   if (maskPaymentInfo === true || maskPaymentInfo === 'true') session.maskPaymentInfo = true;
   if (maskPaymentInfo === false || maskPaymentInfo === 'false') session.maskPaymentInfo = false;
+  // Keep the wire alias for compatibility. It means merchant MCP enablement;
+  // selected currency, transaction eligibility and quotes are separate data.
+  if (value.isMcpEnabled !== undefined) session.isMcpEnabled = session.mcpEnabled;
+  else if (typeof value.isMcpSelected === 'boolean') session.isMcpSelected = value.isMcpSelected;
   if (value.paymentMethods !== undefined) session.paymentMethods = copyPaymentMethods(value.paymentMethods);
   // Amount and orderSummary come from orderDetails. Top-level amount and orderSummary
   // are a legacy UAT shape, read only when orderDetails is absent.

@@ -90,43 +90,58 @@ and passes the returned `session_id` to the app as `sessionRef`. Open the choose
 reference. The SDK starts with Get Session to load the saved methods, `tncUrl` and optional order details. Add and Select
 reuse the same reference, and Add updates the list directly from its response.
 
-Omit `modeConfig.tokenType` to use `PERMANENT`. For a one-time token, pass
-`modeConfig={{ tokenType: 'ONCE_OFF' }}`. The SDK sends this value as `usageType` on Add Card
-or Add Wallet and rejects an invalid explicit value with `INVALID_USAGE_TYPE`.
+### SDK appearance and session behaviour
 
-Set `modeConfig.addCardsBeforePay` to enable **Add new card**. Each verified card returns
-the shopper to the method list in the same session. The shopper can add another card,
-choose a card from the list, and tap **Pay** to confirm the selection.
-
-With `skipConsent={false}` (default), the native Card form displays Terms and Conditions below
-the card form's submit button and records acceptance after valid input. Wallet actions display
-terms below the wallet buttons and record acceptance on the wallet tap. `skipConsent={true}` sends `?consentOff=true`
-on Get Session and `NOT_COLLECTED` with `skippedByMerchant: true` on Add. A valid terms URL
-makes the terms label a link.
-
-The default **Select payment method** chooser slides up as a bottom sheet. While the session loads,
-it shows placeholders for the payment methods. If initialization fails, the SDK closes and
-reports the error to the host via `onResult`. Tap outside or swipe down to dismiss the sheet.
-In fullscreen, use **Cancel** or **Close**. Saved methods show masked funding details and
-`MM/YY` when supplied. Failed methods are hidden. The native Card form follows the chooser's
-presentation mode. In bottom-sheet mode it opens at the same height as the chooser on iOS
-and Android. The form scrolls inside the sheet when the keyboard is open.
+SDK initialization accepts two local appearance settings:
 
 ```jsx
 modeConfig={{
-  presentation: 'bottomSheet', // or 'fullscreen'
-  backdropBlur: true, // use blur where supported, dim the backdrop otherwise
-  sectionOrder: ['tokens', 'wallets', 'card'],
-  showSecurityNote: true, // opt in to the card security note
-  returnButtonName: 'Continue shopping', // with CONTINUE_SHOPPING in paymentMethods
-  returnButtonStyle: 'button',
-  labels: {
-    pageTitle: 'Select payment method',
-    payByCard: 'Pay by card',
-    pay: 'Pay',
-  },
+  screenLayout: 'full', // full (default) | half
+  blur: 'on',           // on (default) | off; visible behind the half-screen sheet
 }}
 ```
+
+Authentication, session references and result callbacks are still required integration context.
+Behaviour belongs to the backend-created session, not SDK initialization. The SDK reads the
+following settings from Get Session:
+
+```json
+{
+  "uiConfig": {
+    "showTermsAndConditions": false,
+    "showFinalScreen": false,
+    "showCardNumber": false
+  },
+  "isMcpEnabled": false
+}
+```
+
+These are the defaults in [Tokenization API Specification v32](https://networkinternational.atlassian.net/wiki/spaces/NING/pages/5230821378),
+published on 3 December 2026. All three `uiConfig` flags default to `false`.
+`isMcpEnabled` means **MCP enabled by the merchant**; the SDK normalizes it to `mcpEnabled`.
+It does not represent the shopper's currency selection. Canonical `uiConfig` takes precedence
+over the earlier root flags and containers, including when a flag is missing or malformed.
+Earlier names, including `isMcpSelected`, remain migration fallbacks when the corresponding
+canonical field is absent. See [session settings](docs/session-settings.md).
+
+The merchant backend sets `tokenUsageType` on Create Session (`PERMANENT` by default, or
+`ONCE_OFF`). Add Card sends only `card` and `consentData`; it does not send `usageType` or require
+the session type to be repeated in Get Session. `uiConfig.showTermsAndConditions: false` hides
+the notice and sends `NOT_COLLECTED` with `skippedByMerchant: true`. With `true`, terms are shown, with acceptance recorded
+on valid native Card Pay or the wallet action. A valid `tncUrl` makes the terms label a link.
+The removed `skipConsent` prop cannot change session policy or append `consentOff` to Get Session.
+
+Submitting a new card automatically selects the newly verified token in the same session.
+The SDK waits for `selected-payment-data` acknowledgement. With `uiConfig.showFinalScreen: true`, it shows
+**Payment method selected** for 1.5 seconds before closing and reporting `200` to the merchant.
+With `false`, it closes immediately after acknowledgement. No second selection or Pay tap is
+required. SDK `200` confirms selection; the merchant backend completes payment separately.
+
+The chooser opens in fullscreen by default. Set `screenLayout: 'half'` for a bottom sheet that
+closes on an outside tap or swipe down. Blur uses the supported native implementation, with a
+dim fallback. Fullscreen has **Cancel** or **Close**. While the session loads, method placeholders
+are shown. Initialization failure closes the SDK and reports the error through `onResult`.
+The native Card form follows the same layout and sheet height on iOS and Android.
 
 ### Order details and methods
 
@@ -167,10 +182,19 @@ and a response without `orderDetails` reads top-level `amount` and `orderSummary
 object inside `orderDetails` is not part of the contract and is ignored. Add Card responses
 follow the same `advisedTokens` rule.
 
-`paymentMethods.card` lists the schemes shown on the card form, and the card form is offered
-only when the list is not empty. `paymentMethods.wallet` lists the allowed wallets. If the response
-omits `paymentMethods`, only the card form is offered, without scheme logos. If `paymentMethods` is
-supplied, a missing, empty or malformed list allows nothing for that method.
+`paymentMethods.card` lists the schemes shown on the card form. If the response omits
+`paymentMethods` or returns `paymentMethods: {}`, the card form remains available without
+scheme logos. An explicit `card: []` still disables adding a card. In a nonempty configuration,
+a missing or malformed list allows nothing for that method. `paymentMethods.wallet` lists the
+allowed wallets; an empty configuration does not enable wallets.
+
+The card-entry form masks PAN by default. Get Session `uiConfig.showCardNumber: true`
+shows grouped input digits; `false` or an omitted flag keeps them masked. Earlier
+`showCardNumber` and `maskPaymentInfo` settings are compatibility fallbacks only when
+`uiConfig` is absent. Saved-card details and CVV remain masked.
+After Pay, the disabled native fields keep their entered values while the request is pending.
+The form clears them when the attempt finishes or the form closes; the current PAN masking
+setting and CVV masking still apply during loading.
 
 Money accepts `{ currencyCode, value }`, where `value` is a nonnegative integer in minor units,
 as a safe integer number or a digit string. For example, AED `'3910'` displays as AED 39.10;
@@ -178,8 +202,7 @@ currency precision follows the supplied ISO currency. If `value` is absent, `for
 may supply a canonical major-unit decimal string such as `'39.10'`, without currency text or
 grouping. When both are supplied, `value` wins. Invalid or incomplete money is omitted.
 
-The summary starts collapsed; `modeConfig.orderSummaryInitiallyExpanded: true` opens its details
-initially. Its header prefers the supplied summary total, then amount. Missing amounts, currency,
+The summary starts collapsed. Its header prefers the supplied summary total, then amount. Missing amounts, currency,
 items, quantities, fees and totals are never inferred, summed or converted. The summary stays hidden
 during loading, while a checkout error is shown, and when Get Session returns no usable order details.
 Language resolves from supported `language`, then
@@ -192,10 +215,22 @@ The shopper selects an existing token and taps **Pay**, or completes the native 
 token by comparing the complete before and after lists. It submits
 `PUT /api/outlets/{outletRef}/payment-tokenization-sessions/{sessionRef}/selected-payment-data`
 with `{ tokenRef }` and shows progress while it waits for acknowledgement. For both new and
-saved cards, the SDK closes and reports the result as soon as the selection is acknowledged,
-with no separate success screen. Payment itself happens later through the merchant backend.
+saved cards, the SDK reports the result after acknowledgement and the optional confirmation
+controlled by the session's `uiConfig.showFinalScreen` setting. Payment itself happens later through the merchant backend.
 If verification or selection fails, the chooser shows the error and remains available when the
 session can still be used. The merchant backend uses the confirmed session reference to start payment.
+
+The client operation remains named `selectToken` for compatibility. It accepts an optional
+`currency` (three uppercase letters) and sends `{ tokenRef, currency }` when supplied. It never
+infers a currency from initialization props or retries the earlier route after an error.
+This route and `{ tokenRef, currency }` example are documented in the
+[Tokenization API Specification v29](https://networkinternational.atlassian.net/wiki/spaces/NING/pages/5230821378).
+UAT route validation returned the expected `400 tokenNotInSession` for a token outside a fresh
+empty session. Successful selection and currency persistence still require an eligible token
+and configured outlet. The checkout UI does not yet offer MCP currency selection.
+Get Session's boolean `isMcpEnabled` (earlier alias `isMcpSelected`) means merchant MCP enablement and is normalized to
+`mcpEnabled`. It does not supply the shopper's selected currency, a currency list, a quote or
+transaction-level eligibility. See [wallet and MCP delivery dependencies](docs/wallet-mcp-delivery.md).
 
 `onResult` receives `{ statusCode, message, sessionID? }`. `sessionID` is the merchant session reference
 and is omitted if the session could not be initialized. `200` means token selection is confirmed.
@@ -236,8 +271,8 @@ request timeouts are returned as a sanitized `REQUEST_TIMEOUT` error.
 
 ## POC status
 
-- SimpleIntegration has a short-lived Access-Token input and an offline UI preview. Sandbox QA uses
-  `skipConsent=true`. An empty Get Session token list or an omitted `tncUrl` is valid.
+- SimpleIntegration has a short-lived Access-Token input and an offline UI preview. Live visibility and consent come from Get Session;
+  token usage is set by the merchant backend during Create Session. An empty token list or an omitted `tncUrl` is valid.
 - iOS and Android submit Add Card from the native form. PAN and CVV remain native. The SDK receives
   allowlisted token list fields. Custom JS transports support the offline chooser, where the native
   form can open, cancel, and preview verification and selection without sending HTTP.

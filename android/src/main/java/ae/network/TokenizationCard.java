@@ -177,7 +177,7 @@ final class TokenizationCard {
         String panLabel = labels.optString("pan", "Card number");
         pan = groupedField(activity, cardGroup, panLabel, labels.optString("panPlaceholder", "•••• •••• •••• 1234"),
             textColor, hintColor, groupOutline, border, focus);
-        configureNumericField(pan, " ", new PrivateDigitsTransformation(!Boolean.FALSE.equals(config.opt("maskPaymentInfo"))));
+        configureNumericField(pan, " ", new PrivateDigitsTransformation(Boolean.TRUE.equals(config.opt("maskPaymentInfo"))));
         Drawable cardIcon = new CardIcon(hintColor, density, false);
         pan.setCompoundDrawablePadding(Math.round(8 * density));
         pan.setCompoundDrawablesWithIntrinsicBounds(null, null, cardIcon, null);
@@ -767,10 +767,9 @@ final class TokenizationCard {
         String endpoint = options.optString("url");
         String accessToken = options.optString("accessToken");
         Object sessionRef = options.opt("sessionRef");
-        String usageType = options.optString("usageType");
         JSONObject consent = options.optJSONObject("consentData");
         if (!(sessionRef instanceof String) || !TokenizationCardValidation.validEndpoint(endpoint, (String) sessionRef) ||
-            !TokenizationCardValidation.validUsageType(usageType) || accessToken.isEmpty() ||
+            accessToken.isEmpty() ||
             accessToken.contains("\r") || accessToken.contains("\n") || consent == null) {
             finish("Failed", null);
             return;
@@ -780,11 +779,11 @@ final class TokenizationCard {
         try {
             payload = new JSONObject()
                 .put("card", card)
-                .put("usageType", usageType)
                 .put("consentData", consent)
                 .toString().getBytes(StandardCharsets.UTF_8);
         } catch (Exception ignored) { finish("Failed", null); return; }
-        card = null; pan.setText(""); cvv.setText(""); expiry.setText(""); name.setText("");
+        // Keep the disabled form filled while the request is pending; finish clears it.
+        card = null;
         worker.execute(() -> {
             Map<String, Object> safeResponse = null;
             int httpStatus = 0;

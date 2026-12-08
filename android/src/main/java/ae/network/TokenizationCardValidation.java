@@ -64,9 +64,6 @@ final class TokenizationCardValidation {
             (year == now.get(Calendar.YEAR) && month < now.get(Calendar.MONTH) + 1)) return null;
         return String.format(Locale.ROOT, "%04d-%02d", year, month);
     }
-    static boolean validUsageType(String value) {
-        return "ONCE_OFF".equals(value) || "PERMANENT".equals(value);
-    }
     static boolean validEndpoint(String value, String sessionRef) {
         if (sessionRef == null || !sessionRef.matches("[A-Za-z0-9:_-]{1,100}")) return false;
         try {

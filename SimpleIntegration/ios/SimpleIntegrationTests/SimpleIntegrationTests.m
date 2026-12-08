@@ -140,7 +140,6 @@ static NSString *cardTestListKey;
     cardTestPath = nil; cardTestMethod = nil;
     cardTestTokenCount = tokenCount; cardTestResponseBytes = 0;
     NSString *testPAN = [@"4" stringByPaddingToLength:16 withString:@"1" startingAtIndex:0];
-    BOOL validUsageType = [usageType isEqualToString:@"ONCE_OFF"] || [usageType isEqualToString:@"PERMANENT"];
     XCTestExpectation *done = [self expectationWithDescription:@"Native Card result"];
     dispatch_async(dispatch_get_main_queue(), ^{
         UIViewController *parent = [[UIApplication.sharedApplication.delegate window] rootViewController];
@@ -152,7 +151,7 @@ static NSString *cardTestListKey;
             @"device": @{ @"platform": @"IOS", @"osVersion": @"26.0", @"timezoneOffsetMinutes": @0 }
         };
         card = [[NiTokenizationCard alloc] initWithConfig:@{
-            @"requestId": @"native-fixture", @"labels": @{}, @"acceptedSchemes": @[@"Visa"]
+            @"requestId": @"native-fixture", @"labels": @{}, @"acceptedSchemes": @[@"Visa"], @"maskPaymentInfo": @YES
         }
           ready:^(NSString *requestId) {
             XCTAssertTrue([requestId isEqualToString:@"native-fixture"]);
@@ -167,14 +166,11 @@ static NSString *cardTestListKey;
           } result:^(NSString *result, NSDictionary *response) {
             if (cancel) {
                 XCTAssertTrue([result isEqualToString:@"Aborted"]); XCTAssertNil(cardTestBody);
-            } else if (!validUsageType) {
-                XCTAssertEqualObjects(result, @"Failed");
-                XCTAssertEqual(response.count, 0);
-                XCTAssertNil(cardTestBody);
             } else {
                 XCTAssertEqualObjects(cardTestPath, @"/api/outlets/outlet/payment-tokenization-sessions/session-1/cards");
                 XCTAssertEqualObjects(cardTestMethod, @"POST");
-                XCTAssertEqualObjects(cardTestBody[@"usageType"], usageType);
+                XCTAssertNil(cardTestBody[@"usageType"]);
+                XCTAssertEqual(cardTestBody.count, 2);
                 XCTAssertNil(cardTestBody[@"sessionRef"]);
                 XCTAssertTrue([cardTestBody[@"consentData"] isEqual:consent]);
                 XCTAssertTrue([cardTestBody[@"card"] isKindOfClass:NSDictionary.class]);
@@ -203,6 +199,8 @@ static NSString *cardTestListKey;
             XCTAssertTrue([[(UITextField *)[card valueForKey:@"pan"] text] length] == 0);
             XCTAssertNil([card valueForKey:@"panDigits"]);
             XCTAssertTrue([[(UITextField *)[card valueForKey:@"cvv"] text] length] == 0);
+            XCTAssertTrue([[(UITextField *)[card valueForKey:@"expiry"] text] length] == 0);
+            XCTAssertTrue([[(UITextField *)[card valueForKey:@"holder"] text] length] == 0);
             XCTAssertFalse([(UIActivityIndicatorView *)[card valueForKey:@"activityIndicator"] isAnimating]);
             XCTAssertTrue([(UIView *)[card valueForKey:@"activityIndicator"] isHidden]);
             cardTestBody = nil; card = nil; [done fulfill];
@@ -268,37 +266,43 @@ static NSString *cardTestListKey;
             XCTAssertEqualObjects(expiry.text, @"12/99");
             holder.text = @"QA Test";
             [card prepare];
-            if (validUsageType) {
+            {
                 XCTAssertTrue([(UIActivityIndicatorView *)[card valueForKey:@"activityIndicator"] isAnimating]);
                 UIActivityIndicatorView *spinner = [card valueForKey:@"activityIndicator"];
                 UIButton *pay = [card valueForKey:@"submitButton"];
                 XCTAssertFalse(spinner.isHidden);
                 XCTAssertEqual(spinner.superview, pay);
                 XCTAssertFalse(pay.isEnabled);
+                XCTAssertTrue([pan.text isEqualToString:@"•••• •••• •••• ••••"]);
+                XCTAssertTrue([expiry.text isEqualToString:@"12/99"]);
+                XCTAssertTrue(([cvv.text isEqualToString:[NSString stringWithFormat:@"%d", 100 + 20 + 3]]));
+                XCTAssertTrue([holder.text isEqualToString:@"QA Test"]);
+                for (UITextField *field in @[pan, expiry, cvv, holder]) XCTAssertFalse(field.enabled);
+                [card prepare];
             }
         });
     });
     [self waitForExpectations:@[done] timeout:20];
-    XCTAssertEqual(cardTestRequestCount, !cancel && validUsageType ? 1 : 0);
+    XCTAssertEqual(cardTestRequestCount, !cancel ? 1 : 0);
 }
 - (void)testNativeCardVerifiedRequestAndSafeBridgeResponse { [self runNativeCardWithStatus:200 cancel:NO usageType:@"PERMANENT" tokenCount:2]; }
 
-- (void)testNativeCardShowsGroupedDigitsWhenMaskingIsOff {
+- (void)assertNativeCardShowsGroupedDigitsWithConfig:(NSDictionary *)configuration {
     XCTestExpectation *done = [self expectationWithDescription:@"Card number visibility"];
     dispatch_async(dispatch_get_main_queue(), ^{
         UIViewController *parent = [[UIApplication.sharedApplication.delegate window] rootViewController];
-        NiTokenizationCard *card = [[NiTokenizationCard alloc] initWithConfig:@{
-            @"requestId": @"pan-visibility-fixture", @"maskPaymentInfo": @NO
-        }
+        NSMutableDictionary *config = [configuration mutableCopy];
+        config[@"requestId"] = @"pan-visibility-fixture";
+        NiTokenizationCard *card = [[NiTokenizationCard alloc] initWithConfig:config
             ready:^(NSString *requestId) { XCTFail(@"This test only edits the card form"); }
             result:^(NSString *result, NSDictionary *response) { XCTAssertEqualObjects(result, @"Aborted"); [done fulfill]; }];
         [card presentFrom:parent];
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.6 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
             UITextField *pan = [card valueForKey:@"pan"];
             [pan.delegate textField:pan shouldChangeCharactersInRange:NSMakeRange(0, 0) replacementString:@"4242424242424242"];
-            XCTAssertEqualObjects(pan.text, @"4242 4242 4242 4242");
+            XCTAssertTrue([pan.text isEqualToString:@"4242 4242 4242 4242"]);
             [pan.delegate textField:pan shouldChangeCharactersInRange:NSMakeRange(4, 1) replacementString:@""];
-            XCTAssertEqualObjects(pan.text, @"4244 2424 2424 242");
+            XCTAssertTrue([pan.text isEqualToString:@"4244 2424 2424 242"]);
             XCTAssertFalse([pan canPerformAction:@selector(copy:) withSender:nil]);
             XCTAssertTrue([(UITextField *)[card valueForKey:@"cvv"] isSecureTextEntry]);
             [card cancel];
@@ -306,10 +310,16 @@ static NSString *cardTestListKey;
     });
     [self waitForExpectations:@[done] timeout:10];
 }
+- (void)testNativeCardShowsGroupedDigitsWhenMaskingIsOff {
+    [self assertNativeCardShowsGroupedDigitsWithConfig:@{ @"maskPaymentInfo": @NO }];
+}
+- (void)testNativeCardShowsGroupedDigitsByDefault {
+    [self assertNativeCardShowsGroupedDigitsWithConfig:@{}];
+}
 - (void)testNativeCardErrorDoesNotExposeResponseBody { [self runNativeCardWithStatus:401 cancel:NO usageType:@"ONCE_OFF" tokenCount:2]; }
 - (void)testNativeCardCancelClearsFieldsWithoutSubmitting { [self runNativeCardWithStatus:200 cancel:YES usageType:@"PERMANENT" tokenCount:2]; }
-- (void)testNativeCardRejectsMissingUsageType { [self runNativeCardWithStatus:200 cancel:NO usageType:nil tokenCount:2]; }
-- (void)testNativeCardRejectsInvalidUsageType { [self runNativeCardWithStatus:200 cancel:NO usageType:@"INVALID" tokenCount:2]; }
+- (void)testNativeCardUsesSessionTypeWithoutClientOverride { [self runNativeCardWithStatus:200 cancel:NO usageType:nil tokenCount:2]; }
+- (void)testNativeCardIgnoresLegacyUsageType { [self runNativeCardWithStatus:200 cancel:NO usageType:@"INVALID" tokenCount:2]; }
 
 - (void)testNativeCardAcceptsAnUpdatedListBeyondTheOldSingleTokenLimit {
     [self runNativeCardWithStatus:200 cancel:NO usageType:@"PERMANENT" tokenCount:460];
