@@ -29,8 +29,18 @@ function verifyDemoSdk() {
   const manifestPath = path.join(repository, 'artifacts', 'npm', 'manifest.json');
   if (!fs.existsSync(manifestPath)) throw new Error('RC package manifest is missing.');
   const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
-  if (manifest.version !== installed.version || !manifest.fileSha256) {
+  if (manifest.name !== sdkName || manifest.version !== installed.version || !manifest.fileSha256 ||
+      manifest.releaseChannel !== 'rc_non_production' || manifest.productionReady !== false ||
+      installed.publishConfig.tag !== 'rc_non_production') {
     throw new Error('RC manifest does not identify this installed package.');
+  }
+  const expectedDependency = `file:../artifacts/npm/${manifest.filename}`;
+  if (dependency !== expectedDependency || path.basename(manifest.filename) !== manifest.filename) {
+    throw new Error('Demo dependency must identify the exact released RC tarball.');
+  }
+  const artifact = path.join(repository, 'artifacts', 'npm', manifest.filename);
+  if (crypto.createHash('sha256').update(fs.readFileSync(artifact)).digest('hex') !== manifest.sha256) {
+    throw new Error('RC tarball checksum differs from the manifest.');
   }
   for (const [file, expectedSha] of Object.entries(manifest.fileSha256)) {
     const installedFile = path.join(installedRoot, file);
@@ -39,7 +49,8 @@ function verifyDemoSdk() {
       throw new Error(`Installed SDK does not match the RC artifact: ${file}`);
     }
   }
-  return { name: installed.name, version: installed.version, dependency, installedRoot,
+  return { name: installed.name, version: installed.version, releaseChannel: manifest.releaseChannel,
+    productionReady: false, dependency, installedRoot,
     sourceLinked: false, verifiedFiles: Object.keys(manifest.fileSha256).length, artifactSha256: manifest.sha256 };
 }
 

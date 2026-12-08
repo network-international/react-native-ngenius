@@ -1,13 +1,13 @@
 # Tokenization SDK dress rehearsal
 
-Target package: `@network-international/react-native-ngenius@3.3.0-rc.1`.
+Target package: `@network-international/react-native-ngenius@3.3.0-rc-non-production.1`.
 
 The demo has five parts: a short introduction, a continuous live checkout, an integration recording, a merchant API specification walkthrough, and questions.
 
 ## Prepare the package and test environment
 
 1. Pull the reviewed branch before preparing the demo. Use one source commit for the RC package and both demo builds.
-2. Download the versioned RC tarball and checksum manifest from [RN Implementation Notes](https://networkinternational.atlassian.net/wiki/spaces/NING/pages/5451218947). Follow [SDK release candidate](releasing-rc.md) to install that artifact. Creating a local tarball is a maintainer preparation step, not the presenter's download path.
+2. Download the versioned RC tarball and checksum manifest from the [rc_non_production release](https://github.com/network-international/react-native-ngenius/releases/tag/v3.3.0-rc-non-production.1). Follow [SDK release candidate](releasing-rc.md) to install that artifact. Creating a local tarball is a maintainer preparation step, not the presenter's download path.
 3. Verify and build from the repository root:
 
    ```sh
@@ -16,7 +16,7 @@ The demo has five parts: a short introduction, a continuous live checkout, an in
    npm run rc:build-ios
    ```
 
-   Use the installation steps in the release guide instead of repacking the released tarball. `rc:verify-demo` must identify `3.3.0-rc.1`, report `sourceLinked: false`, and match the artifact checksum.
+   Use the installation steps in the release guide instead of repacking the released tarball. `rc:verify-demo` must identify `3.3.0-rc-non-production.1`, report `sourceLinked: false`, and match the artifact checksum.
 4. Install and launch the compiled Android and iOS demo builds. Check that the versioned SDK package supplies the JavaScript and native sources. Do not demonstrate a source-linked SDK as the RC.
 5. Prepare Postman with the presenter's authorized UAT account, outlet and API credentials. Keep API keys on the merchant backend or in the local Postman environment. Create a fresh session and obtain a fresh short-lived SDK access token.
 6. On the demo Settings screen, turn off **Offline UI preview**. Enter the environment base URL, outlet ID, SDK Access-Token and session reference from the prepared UAT requests. Tap **Open merchant demo**. Use **Settings** to return and correct a value if needed.

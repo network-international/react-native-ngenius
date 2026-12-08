@@ -1,6 +1,6 @@
-# SDK release candidate
+# SDK rc_non_production release candidate
 
-The rehearsal uses `@network-international/react-native-ngenius@3.3.0-rc.1` as a packaged dependency. Distribute the versioned SDK tarball and checksum manifest through the [RN Implementation Notes](https://networkinternational.atlassian.net/wiki/spaces/NING/pages/5451218947). The source tag is `v3.3.0-rc.1`. This does not change npm `latest`.
+The rehearsal uses `@network-international/react-native-ngenius@3.3.0-rc-non-production.1` as a packaged dependency. Download the versioned SDK tarball and checksum manifest from the [rc_non_production release](https://github.com/network-international/react-native-ngenius/releases/tag/v3.3.0-rc-non-production.1). The [RN Implementation Notes](https://networkinternational.atlassian.net/wiki/spaces/NING/pages/5451218947) cover the integration. The source tag is `v3.3.0-rc-non-production.1`. This is a non-production release candidate for integration testing and demonstrations. The GitHub release must be marked as a prerelease and titled `rc_non_production | 3.3.0-rc-non-production.1`. This does not change npm `latest`.
 
 ## Prepare and install the same package
 
@@ -13,7 +13,7 @@ npm run rc:verify-demo
 
 Preparation runs `npm pack`, checks the package contents and saves the versioned `.tgz` plus `manifest.json` in `artifacts/npm/`. The manifest includes its SHA-256 and SHA-512 integrity. Installation consumes that tarball in `SimpleIntegration/node_modules`; a link to the source checkout fails verification.
 
-For the rehearsal, download the released `.tgz` and manifest from the RC attachments in RN Implementation Notes into `artifacts/npm/`. Save the checksum manifest as `manifest.json`, check the tarball's SHA-256 against it, then run:
+For the rehearsal, download the released `.tgz` and `manifest.json` from the GitHub prerelease into `artifacts/npm/`. Save the checksum manifest as `manifest.json`, check the tarball's SHA-256 against it, then run:
 
 ```sh
 cd SimpleIntegration
@@ -41,4 +41,11 @@ Install and launch those builds on Android and iOS before the rehearsal. Record 
 
 ## Publish the prerelease
 
-Use one Git commit/tag for the source, SDK tarball, checksum manifest and demo builds. Recreate the tarball from that exact source state before publishing. Upload the versioned artifacts to RN Implementation Notes and verify their downloaded hashes. The same artifacts can also be attached to a GitHub prerelease. Leave npm `latest` unchanged. A later npm RC publication needs an authorized npm maintainer and the `rc` dist-tag.
+Use one Git commit/tag for the source, SDK tarball, checksum manifest and demo builds. Recreate the tarball from that exact source state before publishing. Verify the downloaded artifact hashes against the release manifest. Attach the SDK tarball, checksum manifest and verified demo artifacts to the GitHub prerelease. Leave npm `latest` unchanged. A later npm publication needs an authorized npm maintainer and the `rc_non_production` dist-tag configured in `package.json`. Do not publish this candidate as `latest`.
+
+
+## Review branches
+
+`tokenization-integration` is the shared review target, created from `master`. Tokenization pull requests target this branch; merging them into the integration branch is a separate review step. Do not merge a release preparation change into `master` as part of publishing this RC.
+
+The RC is built from the exact source commit named by its immutable tag. Retargeting a pull request does not include it in the released SDK. Review the main SDK PR first, then the checkout follow-ups and the separate MCP work. A candidate containing further merged changes needs a new version and tag.

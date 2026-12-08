@@ -1,7 +1,7 @@
 {
   "name": "@network-international/react-native-ngenius",
   "title": "React Native NGenius Sdk",
-  "version": "3.3.0-rc.1",
+  "version": "3.3.0-rc-non-production.1",
   "description": "Network Internation Payment SDK for React-Native",
   "main": "index.js",
   "types": "index.d.ts",
@@ -15,6 +15,7 @@
   "files": [
     "README.md",
     "CUSTOMIZATION.md",
+    "RC_NON_PRODUCTION.md",
     "android/src",
     "!android/src/test/**",
     "android/build.gradle",
@@ -30,7 +31,8 @@
     "react-native-ni-sdk.podspec"
   ],
   "publishConfig": {
-    "access": "public"
+    "access": "public",
+    "tag": "rc_non_production"
   },
   "repository": {
     "type": "git",

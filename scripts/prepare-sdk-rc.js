@@ -15,8 +15,11 @@ const installDemo = process.argv.includes('--install-demo');
 if (process.argv.some(argument => argument.startsWith('--') && argument !== '--install-demo')) {
   throw new Error('Supported option: --install-demo');
 }
-if (!/^\d+\.\d+\.\d+-rc\.\d+$/.test(packageJson.version)) {
-  throw new Error('RC preparation requires an explicit x.y.z-rc.n version.');
+if (!/^\d+\.\d+\.\d+-rc(?:-non-production)?\.\d+$/.test(packageJson.version)) {
+  throw new Error('RC preparation requires an explicit x.y.z-rc.n or x.y.z-rc-non-production.n version.');
+}
+if (packageJson.publishConfig.tag !== 'rc_non_production') {
+  throw new Error('RC publication must use the rc_non_production dist-tag.');
 }
 
 fs.mkdirSync(output, { recursive: true });
@@ -36,7 +39,7 @@ const forbidden = paths.filter(file =>
 );
 if (forbidden.length) throw new Error(`Unexpected files in SDK package: ${forbidden.join(', ')}`);
 for (const required of [
-  'index.js', 'index.d.ts', 'react-native-ni-sdk.podspec', 'android/build.gradle',
+  'index.js', 'index.d.ts', 'RC_NON_PRODUCTION.md', 'react-native-ni-sdk.podspec', 'android/build.gradle',
   'src/tokenization/NgeniusTokenization.js', 'ios/NiTokenizationCard.m',
   'android/src/main/java/ae/network/TokenizationCard.java',
 ]) {
@@ -52,6 +55,8 @@ const sourceDirty = Boolean(execFileSync('git', ['status', '--porcelain'], { cwd
 const manifest = {
   name: pack.name,
   version: pack.version,
+  releaseChannel: 'rc_non_production',
+  productionReady: false,
   filename: pack.filename,
   sha256: crypto.createHash('sha256').update(bytes).digest('hex'),
   integrity,
