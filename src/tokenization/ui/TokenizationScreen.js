@@ -7,6 +7,7 @@ import StatusView from './StatusView';
 import SavedTokens from './SavedTokens';
 import SavedTokensSkeleton from './SavedTokensSkeleton';
 import SelectionStatusView from './SelectionStatusView';
+import SelectionConfirmation from './SelectionConfirmation';
 import OrderSummary from './OrderSummary';
 import SecurityIcon from './SecurityIcon';
 
@@ -65,7 +66,8 @@ const TokenizationScreen = ({
     [theme, isRtl]
   );
   const selectionPending = selectionStatus === 'submitting';
-  const isBusy = isBusyState(status) || selectionPending;
+  const selectionConfirmed = selectionStatus === 'confirmed';
+  const isBusy = isBusyState(status) || selectionPending || selectionConfirmed;
   const isFullscreen = modeConfig.presentation === 'fullscreen';
   const closeDisabled = isBusy || dismissDisabled;
   const payDisabled = isBusy || actionsDisabled;
@@ -95,7 +97,7 @@ const TokenizationScreen = ({
     show: t(language, 'SHOW_ORDER_SUMMARY'), hide: t(language, 'HIDE_ORDER_SUMMARY'),
   };
   const showMethods =
-    !selectionPending && (status === VERIFICATION_STATES.READY || status === VERIFICATION_STATES.FAILED);
+    !selectionPending && !selectionConfirmed && (status === VERIFICATION_STATES.READY || status === VERIFICATION_STATES.FAILED);
   const showLoadError = Boolean(loadError || savedTokens?.failed || importStatus === 'error');
   const showActionError = Boolean(errorMessage || selectionError ||
     status === VERIFICATION_STATES.FAILED || selectionStatus === 'failed');
@@ -163,13 +165,16 @@ const TokenizationScreen = ({
             <Text style={styles.securityLabel}>{t(language, 'SECURE_CHECKOUT')}</Text>
           </View>
         </View>
-        <Text testID="tokenization-page-title" accessibilityRole="header" style={styles.pageTitle}>
+        {!selectionConfirmed ? <Text testID="tokenization-page-title" accessibilityRole="header" style={styles.pageTitle}>
           {showLoadError || noAvailableMethods ? t(language, 'CHECKOUT_UNAVAILABLE') : labels.pageTitle || t(language, 'SELECT_PAYMENT_METHOD')}
-        </Text>
+        </Text> : null}
         {!showLoadError && labels.pageSubtitle ? <Text testID="tokenization-page-subtitle" style={styles.pageSubtitle}>{labels.pageSubtitle}</Text> : null}
-        {!loadingTokens && !showLoadError && !showActionError ? <OrderSummary value={orderSummary} styles={styles} labels={orderLabels}
+        {!selectionConfirmed && !loadingTokens && !showLoadError && !showActionError ? <OrderSummary value={orderSummary} styles={styles} labels={orderLabels}
           initialExpanded={modeConfig.orderSummaryInitiallyExpanded} /> : null}
-        {selectionPending ? (
+        {selectionConfirmed ? (
+          <SelectionConfirmation styles={styles} color={theme.layout.colors.success}
+            backgroundColor={theme.layout.colors.successBackground} title={t(language, 'PAYMENT_METHOD_SELECTED')} />
+        ) : selectionPending ? (
           <SelectionStatusView styles={styles} spinnerColor={theme.branding.focusColor}
             loadingLabel={labels.selectionPending || t(language, 'SELECTING_PAYMENT_METHOD')} />
         ) : loadingMethods ? (

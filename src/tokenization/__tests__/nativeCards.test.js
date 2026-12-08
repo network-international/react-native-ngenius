@@ -2,10 +2,10 @@ jest.mock('react-native', () => ({ DeviceEventEmitter: { addListener: jest.fn() 
 const { NativeModules, DeviceEventEmitter } = require('react-native');
 const { startNativeCardTokenization } = require('../nativeCards');
 const { createTokenizationClient } = require('../api/TokenizationClient');
+const { registerCardContext } = require('../cardContext');
 const { skipped } = require('./fixtures/consent');
 const { addCardResponse } = require('./fixtures/tokenizationApiSpec');
-const { UsageType } = require('../usageType');
-const action = { outletRef: 'outlet', sessionRef: 'session-1', usageType: UsageType.PERMANENT };
+const action = { outletRef: 'outlet', sessionRef: 'session-1' };
 const url = 'https://sandbox.test/api/outlets/outlet/payment-tokenization-sessions/session-1/cards';
 const verifiedCard = {
   tokenRef: 'card-ref',
@@ -32,46 +32,24 @@ const create = extra => {
   return { getAccessToken, getConsentData, ...startNativeCardTokenization({ client, ...action, getConsentData,
     presentation: { labels: { title: 'Add Card' } }, ...extra }) };
 };
-it.each([UsageType.ONCE_OFF, UsageType.PERMANENT])(
-  'passes %s and consent to the native session endpoint after native validation',
-  async usageType => {
+it.each([undefined, 'PERMANENT', 'ONCE_OFF', 'PRIVATE_INVALID_USAGE_TYPE'])(
+  'uses session-owned card usage without forwarding legacy usageType %s', async usageType => {
     const attempt = create({ usageType });
     expect(native.presentTokenizationCard).toHaveBeenCalledWith(
-      { requestId: id, labels: { title: 'Add Card' } },
-      expect.any(Function),
+      { requestId: id, labels: { title: 'Add Card' } }, expect.any(Function),
     );
     expect(attempt.getAccessToken).not.toHaveBeenCalled();
-    expect(attempt.getConsentData).not.toHaveBeenCalled();
     await ready(id);
     await ready(id);
     expect(attempt.getAccessToken).toHaveBeenCalledTimes(1);
     expect(native.submitTokenizationCard).toHaveBeenCalledTimes(1);
     expect(native.submitTokenizationCard).toHaveBeenCalledWith(id, {
-      url,
-      sessionRef: action.sessionRef,
-      accessToken: 'fixture-fresh-access',
-      usageType,
-      consentData: skipped(),
+      url, sessionRef: action.sessionRef, accessToken: 'fixture-fresh-access', consentData: skipped(),
     });
+    expect(native.submitTokenizationCard.mock.calls[0][1]).not.toHaveProperty('usageType');
     result('Aborted', {});
     await attempt.promise;
     expect(DeviceEventEmitter.addListener.mock.results[0].value.remove).toHaveBeenCalledTimes(1);
-  },
-);
-
-it.each([undefined, 'PRIVATE_INVALID_USAGE_TYPE'])(
-  'returns a sanitized validation error before starting native Card for usageType %s',
-  async usageType => {
-    const attempt = create({ usageType });
-    const outcome = await attempt.promise;
-    expect(outcome.result).toMatchObject({
-      code: 'INVALID_USAGE_TYPE',
-      error: 'usageType must be ONCE_OFF or PERMANENT',
-    });
-    expect(JSON.stringify(outcome)).not.toContain('PRIVATE_INVALID_USAGE_TYPE');
-    expect(native.presentTokenizationCard).not.toHaveBeenCalled();
-    expect(native.submitTokenizationCard).not.toHaveBeenCalled();
-    expect(attempt.getAccessToken).not.toHaveBeenCalled();
   },
 );
 
@@ -132,6 +110,48 @@ it('reports the HTTP status for an expired session without forwarding other nati
   const outcome = await attempt.promise;
   expect(outcome).toMatchObject({ state: 'FAILED', result: { httpStatus: 401 } });
   expect(JSON.stringify(outcome)).not.toContain('sensitive native error body');
+});
+
+it.each([
+  { code: 'REQUEST_TIMEOUT' },
+  { httpStatus: 408 },
+  { httpStatus: 504 },
+  { code: 'REQUEST_TIMEOUT', httpStatus: 504 },
+])('keeps a native request timeout terminal and sanitized for %j', async response => {
+  const attempt = create();
+  await ready(id);
+  result('Failed', { ...response, message: 'private native timeout details' });
+  const outcome = await attempt.promise;
+  expect(outcome).toMatchObject({ state: 'FAILED', result: { code: 'REQUEST_TIMEOUT' } });
+  if (response.httpStatus) expect(outcome.result.httpStatus).toBe(response.httpStatus);
+  expect(JSON.stringify(outcome)).not.toContain('private native timeout details');
+  result('Response', { tokens: [verifiedCard] });
+  await ready(id);
+  expect(await attempt.promise).toBe(outcome);
+  expect(native.submitTokenizationCard).toHaveBeenCalledTimes(1);
+  expect(DeviceEventEmitter.addListener.mock.results[0].value.remove).toHaveBeenCalledTimes(1);
+});
+
+it('preserves a preparation timeout without submitting or exposing provider details', async () => {
+  const prepareRequest = jest.fn().mockRejectedValue({ code: 'REQUEST_TIMEOUT', message: 'private provider details' });
+  const client = registerCardContext({}, { prepareRequest });
+  const attempt = create({ client });
+  await ready(id);
+  const outcome = await attempt.promise;
+  expect(outcome).toMatchObject({ state: 'FAILED', result: { code: 'REQUEST_TIMEOUT' } });
+  expect(JSON.stringify(outcome)).not.toContain('private provider details');
+  expect(native.failTokenizationCard).toHaveBeenCalledWith(id);
+  expect(native.submitTokenizationCard).not.toHaveBeenCalled();
+  result('Response', { tokens: [verifiedCard] });
+  expect(await attempt.promise).toBe(outcome);
+  expect(prepareRequest).toHaveBeenCalledTimes(1);
+});
+
+it('keeps a connection failure distinct from a timeout', async () => {
+  const attempt = create();
+  await ready(id);
+  result('Failed', { code: 'NETWORK_ERROR' });
+  expect(await attempt.promise).toMatchObject({ state: 'FAILED', result: { code: 'NETWORK_ERROR' } });
 });
 
 it('retains a valid masked card when the native response has no expiry', async () => {

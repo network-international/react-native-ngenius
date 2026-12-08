@@ -58,11 +58,13 @@ import org.json.JSONObject;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
+import java.net.SocketTimeoutException;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -175,7 +177,7 @@ final class TokenizationCard {
         String panLabel = labels.optString("pan", "Card number");
         pan = groupedField(activity, cardGroup, panLabel, labels.optString("panPlaceholder", "•••• •••• •••• 1234"),
             textColor, hintColor, groupOutline, border, focus);
-        configureNumericField(pan, " ", new PrivateDigitsTransformation(!Boolean.FALSE.equals(config.opt("maskPaymentInfo"))));
+        configureNumericField(pan, " ", new PrivateDigitsTransformation(Boolean.TRUE.equals(config.opt("maskPaymentInfo"))));
         Drawable cardIcon = new CardIcon(hintColor, density, false);
         pan.setCompoundDrawablePadding(Math.round(8 * density));
         pan.setCompoundDrawablesWithIntrinsicBounds(null, null, cardIcon, null);
@@ -765,10 +767,9 @@ final class TokenizationCard {
         String endpoint = options.optString("url");
         String accessToken = options.optString("accessToken");
         Object sessionRef = options.opt("sessionRef");
-        String usageType = options.optString("usageType");
         JSONObject consent = options.optJSONObject("consentData");
         if (!(sessionRef instanceof String) || !TokenizationCardValidation.validEndpoint(endpoint, (String) sessionRef) ||
-            !TokenizationCardValidation.validUsageType(usageType) || accessToken.isEmpty() ||
+            accessToken.isEmpty() ||
             accessToken.contains("\r") || accessToken.contains("\n") || consent == null) {
             finish("Failed", null);
             return;
@@ -778,15 +779,16 @@ final class TokenizationCard {
         try {
             payload = new JSONObject()
                 .put("card", card)
-                .put("usageType", usageType)
                 .put("consentData", consent)
                 .toString().getBytes(StandardCharsets.UTF_8);
         } catch (Exception ignored) { finish("Failed", null); return; }
-        card = null; pan.setText(""); cvv.setText(""); expiry.setText(""); name.setText("");
+        // Keep the disabled form filled while the request is pending; finish clears it.
+        card = null;
         worker.execute(() -> {
             Map<String, Object> safeResponse = null;
             int httpStatus = 0;
             boolean networkError = false;
+            boolean timedOut = false;
             try {
                 if (finished) return;
                 HttpURLConnection request = (HttpURLConnection) new URL(endpoint).openConnection(); connection = request;
@@ -803,13 +805,19 @@ final class TokenizationCard {
                         safeResponse = TokenizationCardResponse.read(input);
                     }
                 }
-            } catch (IOException ignored) { networkError = httpStatus == 0; }
-            catch (RuntimeException ignored) { /* Keep malformed response contents out of the bridge. */ }
+            } catch (SocketTimeoutException ignored) { timedOut = true; }
+            catch (IOException ignored) { networkError = httpStatus == 0; }
+            catch (RuntimeException ignored) {
+                // Gson wraps read timeouts while parsing the response stream.
+                timedOut = ignored.getCause() instanceof SocketTimeoutException;
+            }
             finally { Arrays.fill(payload, (byte) 0); if (connection != null) { connection.disconnect(); connection = null; } }
-            final Map<String, Object> response = safeResponse;
-            final Map<String, Object> failure = httpStatus >= 400 && httpStatus <= 599
-                ? Collections.singletonMap("httpStatus", httpStatus)
-                : networkError ? Collections.singletonMap("code", "NETWORK_ERROR") : null;
+            final Map<String, Object> response = timedOut ? null : safeResponse;
+            Map<String, Object> failureDetails = new HashMap<>();
+            if (httpStatus >= 400 && httpStatus <= 599) failureDetails.put("httpStatus", httpStatus);
+            if (timedOut || httpStatus == 408 || httpStatus == 504) failureDetails.put("code", "REQUEST_TIMEOUT");
+            else if (networkError) failureDetails.put("code", "NETWORK_ERROR");
+            final Map<String, Object> failure = failureDetails;
             main.post(() -> finish(response == null ? "Failed" : "Response", response != null ? response : failure));
         });
     }

@@ -3,7 +3,6 @@ const { cardContextFor } = require('./cardContext');
 const { serializeConsentData } = require('./consentData');
 const { parseSavedTokensResponse } = require('./api/models');
 const { validReference } = require('./api/endpoints');
-const { validateUsageType } = require('./usageType');
 const { VERIFICATION_STATES } = require('./verificationStates');
 const { apiErrorResult } = require('./session');
 const { httpStatusOf } = require('./paymentOutcome');
@@ -20,7 +19,6 @@ export const startNativeCardTokenization = ({
   client,
   outletRef,
   sessionRef,
-  usageType,
   getConsentData,
   presentation,
   isCurrent = () => true,
@@ -53,12 +51,6 @@ export const startNativeCardTokenization = ({
     }
     finish({ state: VERIFICATION_STATES.READY });
   };
-  try {
-    validateUsageType(usageType);
-  } catch (error) {
-    finish(failure(error.code, error.message));
-    return { promise, cancel };
-  }
   if (!validReference(sessionRef)) {
     finish(failure('INVALID_SESSION_REF', 'Session reference is required'));
     return { promise, cancel };
@@ -104,7 +96,6 @@ export const startNativeCardTokenization = ({
             url,
             accessToken,
             sessionRef,
-            usageType,
             consentData,
           });
         } catch (error) {
@@ -114,6 +105,8 @@ export const startNativeCardTokenization = ({
           }
           if (error?.code === 'ACCESS_TOKEN_UNAVAILABLE') {
             preparationFailure = failure('ACCESS_TOKEN_UNAVAILABLE', 'Access token is not available');
+          } else if (error?.code === 'REQUEST_TIMEOUT' || [408, 504].includes(httpStatusOf(error))) {
+            preparationFailure = failure('REQUEST_TIMEOUT', 'Card request timed out.', httpStatusOf(error));
           }
           try {
             native.failTokenizationCard(requestId);
@@ -132,8 +125,11 @@ export const startNativeCardTokenization = ({
           return;
         }
         if (status !== 'Response') {
-          const code = response?.code === 'NETWORK_ERROR' ? 'NETWORK_ERROR' : 'NATIVE_CARD_REQUEST_FAILED';
-          finish(preparationFailure || failure(code, undefined, httpStatusOf(response)));
+          const httpStatus = httpStatusOf(response);
+          const code = response?.code === 'REQUEST_TIMEOUT' || [408, 504].includes(httpStatus)
+            ? 'REQUEST_TIMEOUT'
+            : response?.code === 'NETWORK_ERROR' ? 'NETWORK_ERROR' : 'NATIVE_CARD_REQUEST_FAILED';
+          finish(preparationFailure || failure(code, undefined, httpStatus));
           return;
         }
         try {

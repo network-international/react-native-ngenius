@@ -53,6 +53,16 @@ export interface GooglePayConfig {
   /** Google Pay merchant ID (required in PRODUCTION). */
   merchantId?: string;
   merchantOrigin?: string;
+  /** Optional native card networks; readiness and capture use the same explicit list. */
+  allowedCardNetworks?: string[];
+  /** Optional ISO 3166-1 alpha-2 processing/acquirer-bank country for transactionInfo. */
+  countryCode?: string;
+}
+
+/** Public native capture settings for tokenization; not a Get Session response DTO. */
+export interface TokenizationApplePayConfig extends ApplePayConfig {
+  /** Explicit native wallet networks. Invalid or empty lists do not fall back to defaults. */
+  supportedNetworks?: string[];
 }
 
 export interface GooglePaySuccess extends PaymentSuccess {
@@ -174,13 +184,17 @@ export interface TokenizationTokenList {
  * without `orderDetails` fall back to the legacy top-level fields. `paymentMethods` is read from
  * the top level of the response.
  */
-export interface TokenizationSession extends TokenizationTokenList {
+export interface TokenizationSession extends TokenizationTokenList, TokenizationSessionParameters {
+  /** Normalized settings, including mcpEnabled derived from wire isMcpEnabled. */
+  sessionParams?: TokenizationSessionParameters;
+  /** Transitional response container accepted until backend naming is finalized. */
+  additionalParams?: TokenizationSessionParameters;
   /**
    * Methods allowed by Get Session (top-level `paymentMethods`). When omitted, only the card form is offered.
    * When supplied, only listed methods are offered; an empty or missing list allows none.
    */
   paymentMethods?: { card?: string[]; wallet?: string[] };
-  /** When explicitly false, show the entered card number on the native form. */
+  /** Legacy fallback only without uiConfig or an earlier card-number flag. Omitted policy masks PAN. */
   maskPaymentInfo?: boolean;
   /** Optional checkout amount supplied by Get Session. */
   amount?: TokenizationMoney;
@@ -188,8 +202,8 @@ export interface TokenizationSession extends TokenizationTokenList {
 }
 
 export interface TokenizationClient {
-  getSession(args: { outletRef: string; sessionRef: string; skipConsent?: boolean }): Promise<TokenizationSession>;
-  selectToken(args: { outletRef: string; sessionRef: string; tokenRef: string }): Promise<{ status: 'SELECTED' }>;
+  getSession(args: { outletRef: string; sessionRef: string }): Promise<TokenizationSession>;
+  selectToken(args: { outletRef: string; sessionRef: string; tokenRef: string; currency?: string }): Promise<{ status: 'SELECTED' }>;
   /** Wallet capture requires explicit support. The built-in client is backend-pending. */
   readonly supportsAddWallet?: boolean;
   addWallet(args: {
@@ -241,11 +255,11 @@ export interface TokenizationResult {
 export interface NgeniusTokenizationProps {
   visible?: boolean;
   /**
-   * Legacy context, not needed for Card. Used for language, consent wording and native wallet
-   * capture. Its amount, orderSummary and paymentMethods are ignored; Get Session supplies them.
+   * Legacy context, not needed for Card. Used for language, consent wording and non-monetary
+   * native wallet context. Get Session supplies amounts, wallet currency, summary and methods.
    */
   order?: NGeniusOrder;
-  /** Legacy language, consent and native wallet context. Checkout amounts and methods come from Get Session. */
+  /** Legacy language, consent and non-monetary wallet context. Amounts, currency and methods come from Get Session. */
   orderDetails?: TokenizationOrderDetails;
   /**
    * Can only narrow the methods allowed by Get Session; it never enables a method.
@@ -255,14 +269,12 @@ export interface NgeniusTokenizationProps {
   paymentMethods?: Array<'CARD' | 'APPLE_PAY' | 'GOOGLE_PAY' | 'CONTINUE_SHOPPING'>;
   branding?: Record<string, unknown>;
   language?: string;
-  /** Default false: native Card Pay or a wallet Pay action accepts the terms for that attempt. */
-  skipConsent?: boolean;
   tokenizationClient?: TokenizationClient;
   outletRef?: string;
   /** Session reference obtained by the merchant backend before opening the SDK. */
   sessionRef: string;
   modeConfig?: TokenizationModeConfig;
-  applePayConfig?: ApplePayConfig;
+  applePayConfig?: TokenizationApplePayConfig;
   googlePayConfig?: GooglePayConfig;
   onError?: (result: TokenizationResult) => void;
   onCancel?: () => void;
@@ -310,36 +322,55 @@ export interface TokenizationSelectionCompletion {
   sessionRef: string;
 }
 
-/** Token usage and optional plain-text UI overrides. */
+/** Local presentation settings. All other behaviour comes from Get Session. */
 export interface TokenizationModeConfig {
-  /** Sent as usageType on Add Card or Add Wallet. Defaults to PERMANENT when omitted. */
+  /** Defaults to full. Half displays a dismissible bottom sheet. */
+  screenLayout?: 'full' | 'half';
+  /** Defaults to on. Applies behind the half-screen sheet, with dim fallback when unavailable. */
+  blur?: 'on' | 'off';
+}
+
+export interface TokenizationUiConfig {
+  /** Defaults false when omitted. */
+  showTermsAndConditions?: boolean;
+  /** Defaults false when omitted. */
+  showFinalScreen?: boolean;
+  /** Defaults false when omitted; true shows native PAN digits. */
+  showCardNumber?: boolean;
+}
+
+/** Get Session behaviour fields. Earlier names remain migration fallbacks. */
+export interface TokenizationSessionParameters {
+  /** Canonical UI configuration, with all three flags defaulting to false. */
+  uiConfig?: TokenizationUiConfig;
+  /** Merchant MCP enablement, default false. */
+  isMcpEnabled?: boolean;
+  /** Set by the merchant backend on Create Session. Add Card does not send a usage override. */
+  tokenUsageType?: UsageType;
+  /** @deprecated Use uiConfig.showTermsAndConditions. Acceptance is collected on the native Card Pay or wallet action. */
+  showTermsAndConditions?: boolean;
+  /** @deprecated Use uiConfig.showFinalScreen. Brief confirmation after selection acknowledgement, then merchant result 200. */
+  showFinalScreen?: boolean;
+  /** @deprecated Use uiConfig.showCardNumber. False masks native PAN input; CVV and saved card details stay masked. */
+  showCardNumber?: boolean;
+  /** @deprecated Legacy wallet adapter setting. Card usage is owned by Create Session tokenUsageType. */
+  usageType?: UsageType;
+  /** @deprecated Earlier merchant MCP enablement name. Use isMcpEnabled. */
+  isMcpSelected?: boolean;
+  /** Normalized MCP enablement. Currency options, quotes and transaction eligibility are separate data. */
+  mcpEnabled?: boolean;
+  /** Backend restrictions; the SDK displays the effective paymentMethods from Get Session. */
+  offerOnly?: string[];
+  /** @deprecated Compatibility with the earlier session payload. Use uiConfig.showTermsAndConditions. */
+  termsAndConditions?: 'show' | 'no_show';
+  /** @deprecated Use uiConfig.showFinalScreen. */
+  finalScreen?: 'show' | 'no_show';
+  /** @deprecated Use uiConfig.showCardNumber. */
+  cardNumber?: 'show' | 'hide';
+  /** @deprecated Set tokenUsageType on Create Session. */
   tokenType?: UsageType;
-  /** Return to the method list after adding a card and let the shopper choose a card before paying. */
-  addCardsBeforePay?: boolean;
-  /** Defaults to bottomSheet. */
-  presentation?: 'bottomSheet' | 'fullscreen';
-  /** Blur the merchant app behind the bottom sheet when supported by the device. */
-  backdropBlur?: boolean;
-  /** Defaults to tokens, wallets, card. Omitted groups follow the supplied groups in default order. */
-  sectionOrder?: ReadonlyArray<'tokens' | 'wallets' | 'card'>;
-  /** Applies when paymentMethods includes CONTINUE_SHOPPING. */
-  returnButtonName?: string;
-  returnButtonStyle?: 'text' | 'link' | 'button';
-  /** Defaults false. Displays the optional card security note. */
-  showSecurityNote?: boolean;
-  /** Defaults false. A new order summary initially appears collapsed. */
-  orderSummaryInitiallyExpanded?: boolean;
-  /** Omitted when absent/invalid. No placeholder policy link is generated. */
-  privacyPolicyUrl?: string;
-  /**
-   * `selectionSuccessTitle` and `selectionSuccessMessage` are accepted but not displayed:
-   * the SDK closes as soon as the selection is acknowledged.
-   */
-  labels?: Partial<Record<
-    'pageTitle' | 'pageSubtitle' | 'savedMethodsTitle' | 'payByCard' | 'pay' | 'addCard' |
-    'addAnotherCard' | 'usePaymentMethod' | 'selectionPending' |
-    'selectionSuccessTitle' | 'selectionSuccessMessage' | 'selectionError' |
-    'orderSummary' | 'orderItems' | 'orderAmount' | 'orderShipping' | 'orderTax' | 'orderTotal', string>>;
+  /** @deprecated Wire isMcpEnabled controls merchant MCP enablement. */
+  mcp?: 'enabled' | 'disabled';
 }
 
 export const NgeniusTokenization: import('react').ComponentType<NgeniusTokenizationProps>;
