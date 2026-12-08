@@ -1,0 +1,586 @@
+{
+  "info": {
+    "name": "N-Genius Tokenization - Merchant Integration RC",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Merchant-owned API calls only. SDK checkout performs its own internal requests. Do not run Pay until SDK 200. 3DS continues using the returned payment link; Get Order establishes the final payment state. Import openapi.json separately for the merchant API reference."
+  },
+  "item": [
+    {
+      "name": "1. Issue Create Session token",
+      "request": {
+        "auth": {
+          "type": "noauth"
+        },
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Basic {{createSessionApiKey}}",
+            "type": "text"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/vnd.ni-identity.v1+json",
+            "type": "text"
+          },
+          {
+            "key": "Accept",
+            "value": "application/vnd.ni-identity.v1+json",
+            "type": "text"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"grantType\": \"client_credentials\",\n  \"realmName\": \"{{merchantRealmName}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{uatGatewayBaseUrl}}/identity/auth/access-token",
+          "host": [
+            "{{uatGatewayBaseUrl}}"
+          ],
+          "path": [
+            "identity",
+            "auth",
+            "access-token"
+          ]
+        },
+        "description": "Merchant backend request. Configure a private local environment; this export contains no credentials. See README.md for the SDK handoff between requests 3 and 5."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const expected = 200;",
+              "pm.test(\"Expected HTTP status\", () => pm.response.to.have.status(expected));",
+              "let response = {};",
+              "try { response = pm.response.json(); } catch (_) {}",
+              "if (pm.response.code === expected) {",
+              "  pm.test(\"Response contains access_token\", () => pm.expect(response.access_token).to.be.a(\"string\").and.not.empty);",
+              "  if (typeof response.access_token === \"string\" && response.access_token) pm.environment.set(\"createSessionAccessToken\", response.access_token);",
+              "}",
+              "const payments = response._embedded && response._embedded.payment;",
+              "const state = response.state || (Array.isArray(payments) && payments[0] && payments[0].state) || \"\";",
+              "if (pm.response.code === expected && state) pm.environment.set(\"paymentState\", state);",
+              "const correlationId = pm.response.headers.get(\"X-Correlation-ID\") || pm.response.headers.get(\"Correlation-ID\") || \"\";",
+              "pm.visualizer.set(`<style>body{font:18px Arial;padding:32px;color:#00235d}td,th{padding:12px;text-align:left}th{background:#eef4f8}h1{font-size:26px}</style><h1>{{step}}</h1><table><tr><th>HTTP</th><td>{{http}}</td></tr><tr><th>Session</th><td>{{session}}</td></tr><tr><th>Order</th><td>{{order}}</td></tr><tr><th>Payment state</th><td>{{state}}</td></tr><tr><th>3DS continuation</th><td>{{continuation}}</td></tr><tr><th>Correlation ID</th><td>{{correlation}}</td></tr></table><p>Credentials, card data and one-time payment URLs are not shown.</p>`, {",
+              "  step: pm.info.requestName, http: pm.response.code,",
+              "  session: pm.environment.get(\"sessionRef\") || \"not created yet\",",
+              "  order: response.orderReference || (response._embedded && response.reference) || pm.environment.get(\"orderReference\") || \"not created yet\",",
+              "  state: state || \"not applicable\",",
+              "  continuation: state === \"AWAIT_3DS\" ? \"required; use the returned payment link locally\" : \"not required by this response\",",
+              "  correlation: correlationId || \"not supplied\"",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. Create Session",
+      "request": {
+        "auth": {
+          "type": "noauth"
+        },
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{createSessionAccessToken}}",
+            "type": "text"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/vnd.ni-payment-tokenization.v1+json",
+            "type": "text"
+          },
+          {
+            "key": "Accept",
+            "value": "application/vnd.ni-payment-tokenization.v1+json",
+            "type": "text"
+          }
+        ],
+        "url": {
+          "raw": "{{uatGatewayBaseUrl}}/payment-tokenization/outlets/{{outletRef}}/sessions",
+          "host": [
+            "{{uatGatewayBaseUrl}}"
+          ],
+          "path": [
+            "payment-tokenization",
+            "outlets",
+            "{{outletRef}}",
+            "sessions"
+          ]
+        },
+        "description": "Merchant backend request. Configure a private local environment; this export contains no credentials. See README.md for the SDK handoff between requests 3 and 5.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"advisedTokens\": {{advisedTokensJson}},\n  \"orderDetails\": {{orderDetailsJson}},\n  \"tokenUsageType\": \"{{tokenUsageType}}\",\n  \"isMcpEnabled\": false,\n  \"uiConfig\": {{uiConfigJson}}\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const expected = 201;",
+              "pm.test(\"Expected HTTP status\", () => pm.response.to.have.status(expected));",
+              "let response = {};",
+              "try { response = pm.response.json(); } catch (_) {}",
+              "if (pm.response.code === expected) {",
+              "  pm.test(\"Response contains session_id\", () => pm.expect(response.session_id).to.be.a(\"string\").and.not.empty);",
+              "  if (typeof response.session_id === \"string\" && response.session_id) pm.environment.set(\"sessionRef\", response.session_id);",
+              "}",
+              "if (pm.response.code === expected) {",
+              "  [\"orderReference\", \"paymentState\", \"paymentReference\", \"paymentContinuationUrl\"].forEach(key => pm.environment.unset(key));",
+              "}",
+              "const payments = response._embedded && response._embedded.payment;",
+              "const state = response.state || (Array.isArray(payments) && payments[0] && payments[0].state) || \"\";",
+              "if (pm.response.code === expected && state) pm.environment.set(\"paymentState\", state);",
+              "const correlationId = pm.response.headers.get(\"X-Correlation-ID\") || pm.response.headers.get(\"Correlation-ID\") || \"\";",
+              "pm.visualizer.set(`<style>body{font:18px Arial;padding:32px;color:#00235d}td,th{padding:12px;text-align:left}th{background:#eef4f8}h1{font-size:26px}</style><h1>{{step}}</h1><table><tr><th>HTTP</th><td>{{http}}</td></tr><tr><th>Session</th><td>{{session}}</td></tr><tr><th>Order</th><td>{{order}}</td></tr><tr><th>Payment state</th><td>{{state}}</td></tr><tr><th>3DS continuation</th><td>{{continuation}}</td></tr><tr><th>Correlation ID</th><td>{{correlation}}</td></tr></table><p>Credentials, card data and one-time payment URLs are not shown.</p>`, {",
+              "  step: pm.info.requestName, http: pm.response.code,",
+              "  session: pm.environment.get(\"sessionRef\") || \"not created yet\",",
+              "  order: response.orderReference || (response._embedded && response.reference) || pm.environment.get(\"orderReference\") || \"not created yet\",",
+              "  state: state || \"not applicable\",",
+              "  continuation: state === \"AWAIT_3DS\" ? \"required; use the returned payment link locally\" : \"not required by this response\",",
+              "  correlation: correlationId || \"not supplied\"",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. Issue SDK token for the app",
+      "request": {
+        "auth": {
+          "type": "noauth"
+        },
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Basic {{tokenizationSdkApiKey}}",
+            "type": "text"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/vnd.ni-identity.v1+json",
+            "type": "text"
+          },
+          {
+            "key": "Accept",
+            "value": "application/vnd.ni-identity.v1+json",
+            "type": "text"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"grantType\": \"client_credentials\",\n  \"realmName\": \"{{merchantRealmName}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{paypageBaseUrl}}/identity/auth/access-token",
+          "host": [
+            "{{paypageBaseUrl}}"
+          ],
+          "path": [
+            "identity",
+            "auth",
+            "access-token"
+          ]
+        },
+        "description": "Merchant backend request. Configure a private local environment; this export contains no credentials. See README.md for the SDK handoff between requests 3 and 5."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const expected = 200;",
+              "pm.test(\"Expected HTTP status\", () => pm.response.to.have.status(expected));",
+              "let response = {};",
+              "try { response = pm.response.json(); } catch (_) {}",
+              "if (pm.response.code === expected) {",
+              "  pm.test(\"Response contains access_token\", () => pm.expect(response.access_token).to.be.a(\"string\").and.not.empty);",
+              "  if (typeof response.access_token === \"string\" && response.access_token) pm.environment.set(\"tokenizationAccessToken\", response.access_token);",
+              "}",
+              "const payments = response._embedded && response._embedded.payment;",
+              "const state = response.state || (Array.isArray(payments) && payments[0] && payments[0].state) || \"\";",
+              "if (pm.response.code === expected && state) pm.environment.set(\"paymentState\", state);",
+              "const correlationId = pm.response.headers.get(\"X-Correlation-ID\") || pm.response.headers.get(\"Correlation-ID\") || \"\";",
+              "pm.visualizer.set(`<style>body{font:18px Arial;padding:32px;color:#00235d}td,th{padding:12px;text-align:left}th{background:#eef4f8}h1{font-size:26px}</style><h1>{{step}}</h1><table><tr><th>HTTP</th><td>{{http}}</td></tr><tr><th>Session</th><td>{{session}}</td></tr><tr><th>Order</th><td>{{order}}</td></tr><tr><th>Payment state</th><td>{{state}}</td></tr><tr><th>3DS continuation</th><td>{{continuation}}</td></tr><tr><th>Correlation ID</th><td>{{correlation}}</td></tr></table><p>Credentials, card data and one-time payment URLs are not shown.</p>`, {",
+              "  step: pm.info.requestName, http: pm.response.code,",
+              "  session: pm.environment.get(\"sessionRef\") || \"not created yet\",",
+              "  order: response.orderReference || (response._embedded && response.reference) || pm.environment.get(\"orderReference\") || \"not created yet\",",
+              "  state: state || \"not applicable\",",
+              "  continuation: state === \"AWAIT_3DS\" ? \"required; use the returned payment link locally\" : \"not required by this response\",",
+              "  correlation: correlationId || \"not supplied\"",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "4. Issue Merchant Service Account token",
+      "request": {
+        "auth": {
+          "type": "noauth"
+        },
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Basic {{merchantApiKey}}",
+            "type": "text"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/vnd.ni-identity.v1+json",
+            "type": "text"
+          },
+          {
+            "key": "Accept",
+            "value": "application/vnd.ni-identity.v1+json",
+            "type": "text"
+          }
+        ],
+        "url": {
+          "raw": "{{uatGatewayBaseUrl}}/identity/auth/access-token",
+          "host": [
+            "{{uatGatewayBaseUrl}}"
+          ],
+          "path": [
+            "identity",
+            "auth",
+            "access-token"
+          ]
+        },
+        "description": "Merchant backend request. Configure a private local environment; this export contains no credentials. See README.md for the SDK handoff between requests 3 and 5.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"grantType\": \"client_credentials\",\n  \"realmName\": \"{{merchantRealmName}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const expected = 200;",
+              "pm.test(\"Expected HTTP status\", () => pm.response.to.have.status(expected));",
+              "let response = {};",
+              "try { response = pm.response.json(); } catch (_) {}",
+              "if (pm.response.code === expected) {",
+              "  pm.test(\"Response contains access_token\", () => pm.expect(response.access_token).to.be.a(\"string\").and.not.empty);",
+              "  if (typeof response.access_token === \"string\" && response.access_token) pm.environment.set(\"merchantAccessToken\", response.access_token);",
+              "}",
+              "const payments = response._embedded && response._embedded.payment;",
+              "const state = response.state || (Array.isArray(payments) && payments[0] && payments[0].state) || \"\";",
+              "if (pm.response.code === expected && state) pm.environment.set(\"paymentState\", state);",
+              "const correlationId = pm.response.headers.get(\"X-Correlation-ID\") || pm.response.headers.get(\"Correlation-ID\") || \"\";",
+              "pm.visualizer.set(`<style>body{font:18px Arial;padding:32px;color:#00235d}td,th{padding:12px;text-align:left}th{background:#eef4f8}h1{font-size:26px}</style><h1>{{step}}</h1><table><tr><th>HTTP</th><td>{{http}}</td></tr><tr><th>Session</th><td>{{session}}</td></tr><tr><th>Order</th><td>{{order}}</td></tr><tr><th>Payment state</th><td>{{state}}</td></tr><tr><th>3DS continuation</th><td>{{continuation}}</td></tr><tr><th>Correlation ID</th><td>{{correlation}}</td></tr></table><p>Credentials, card data and one-time payment URLs are not shown.</p>`, {",
+              "  step: pm.info.requestName, http: pm.response.code,",
+              "  session: pm.environment.get(\"sessionRef\") || \"not created yet\",",
+              "  order: response.orderReference || (response._embedded && response.reference) || pm.environment.get(\"orderReference\") || \"not created yet\",",
+              "  state: state || \"not applicable\",",
+              "  continuation: state === \"AWAIT_3DS\" ? \"required; use the returned payment link locally\" : \"not required by this response\",",
+              "  correlation: correlationId || \"not supplied\"",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "5. Pay with Session after SDK 200",
+      "request": {
+        "auth": {
+          "type": "noauth"
+        },
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{merchantAccessToken}}",
+            "type": "text"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/vnd.ni-payment.v2+json",
+            "type": "text"
+          },
+          {
+            "key": "Accept",
+            "value": "application/vnd.ni-payment.v2+json",
+            "type": "text"
+          },
+          {
+            "key": "X-Payer-Ip",
+            "value": "{{payerIp}}",
+            "type": "text",
+            "disabled": true
+          }
+        ],
+        "url": {
+          "raw": "{{uatGatewayBaseUrl}}/transactions/outlets/{{outletRef}}/payment/pts-session/{{sessionRef}}",
+          "host": [
+            "{{uatGatewayBaseUrl}}"
+          ],
+          "path": [
+            "transactions",
+            "outlets",
+            "{{outletRef}}",
+            "payment",
+            "pts-session",
+            "{{sessionRef}}"
+          ]
+        },
+        "description": "Merchant backend request. Configure a private local environment; this export contains no credentials. See README.md for the SDK handoff between requests 3 and 5.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"order\": {{payOrderJson}}\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const expected = 201;",
+              "pm.test(\"Expected HTTP status\", () => pm.response.to.have.status(expected));",
+              "let response = {};",
+              "try { response = pm.response.json(); } catch (_) {}",
+              "if (pm.response.code === expected) {",
+              "  pm.test(\"Response contains orderReference\", () => pm.expect(response.orderReference).to.be.a(\"string\").and.not.empty);",
+              "  if (typeof response.orderReference === \"string\" && response.orderReference) pm.environment.set(\"orderReference\", response.orderReference);",
+              "}",
+              "if (pm.response.code === expected) {",
+              "  pm.environment.set(\"paymentState\", response.state || \"\");",
+              "  pm.environment.set(\"paymentReference\", response.reference || \"\");",
+              "  const continuation = response._links && response._links.payment && response._links.payment.href;",
+              "  pm.environment.set(\"paymentContinuationUrl\", typeof continuation === \"string\" ? continuation : \"\");",
+              "}",
+              "const payments = response._embedded && response._embedded.payment;",
+              "const state = response.state || (Array.isArray(payments) && payments[0] && payments[0].state) || \"\";",
+              "if (pm.response.code === expected && state) pm.environment.set(\"paymentState\", state);",
+              "const correlationId = pm.response.headers.get(\"X-Correlation-ID\") || pm.response.headers.get(\"Correlation-ID\") || \"\";",
+              "pm.visualizer.set(`<style>body{font:18px Arial;padding:32px;color:#00235d}td,th{padding:12px;text-align:left}th{background:#eef4f8}h1{font-size:26px}</style><h1>{{step}}</h1><table><tr><th>HTTP</th><td>{{http}}</td></tr><tr><th>Session</th><td>{{session}}</td></tr><tr><th>Order</th><td>{{order}}</td></tr><tr><th>Payment state</th><td>{{state}}</td></tr><tr><th>3DS continuation</th><td>{{continuation}}</td></tr><tr><th>Correlation ID</th><td>{{correlation}}</td></tr></table><p>Credentials, card data and one-time payment URLs are not shown.</p>`, {",
+              "  step: pm.info.requestName, http: pm.response.code,",
+              "  session: pm.environment.get(\"sessionRef\") || \"not created yet\",",
+              "  order: response.orderReference || (response._embedded && response.reference) || pm.environment.get(\"orderReference\") || \"not created yet\",",
+              "  state: state || \"not applicable\",",
+              "  continuation: state === \"AWAIT_3DS\" ? \"required; use the returned payment link locally\" : \"not required by this response\",",
+              "  correlation: correlationId || \"not supplied\"",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "6. Get Order after Pay or 3DS",
+      "request": {
+        "auth": {
+          "type": "noauth"
+        },
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{merchantAccessToken}}",
+            "type": "text"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/vnd.ni-payment.v2+json",
+            "type": "text"
+          },
+          {
+            "key": "Accept",
+            "value": "application/vnd.ni-payment.v2+json",
+            "type": "text"
+          }
+        ],
+        "url": {
+          "raw": "{{uatGatewayBaseUrl}}/transactions/outlets/{{outletRef}}/orders/{{orderReference}}",
+          "host": [
+            "{{uatGatewayBaseUrl}}"
+          ],
+          "path": [
+            "transactions",
+            "outlets",
+            "{{outletRef}}",
+            "orders",
+            "{{orderReference}}"
+          ]
+        },
+        "description": "Merchant backend request. Configure a private local environment; this export contains no credentials. See README.md for the SDK handoff between requests 3 and 5."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const expected = 200;",
+              "pm.test(\"Expected HTTP status\", () => pm.response.to.have.status(expected));",
+              "let response = {};",
+              "try { response = pm.response.json(); } catch (_) {}",
+              "const payments = response._embedded && response._embedded.payment;",
+              "const state = response.state || (Array.isArray(payments) && payments[0] && payments[0].state) || \"\";",
+              "if (pm.response.code === expected && state) pm.environment.set(\"paymentState\", state);",
+              "const correlationId = pm.response.headers.get(\"X-Correlation-ID\") || pm.response.headers.get(\"Correlation-ID\") || \"\";",
+              "pm.visualizer.set(`<style>body{font:18px Arial;padding:32px;color:#00235d}td,th{padding:12px;text-align:left}th{background:#eef4f8}h1{font-size:26px}</style><h1>{{step}}</h1><table><tr><th>HTTP</th><td>{{http}}</td></tr><tr><th>Session</th><td>{{session}}</td></tr><tr><th>Order</th><td>{{order}}</td></tr><tr><th>Payment state</th><td>{{state}}</td></tr><tr><th>3DS continuation</th><td>{{continuation}}</td></tr><tr><th>Correlation ID</th><td>{{correlation}}</td></tr></table><p>Credentials, card data and one-time payment URLs are not shown.</p>`, {",
+              "  step: pm.info.requestName, http: pm.response.code,",
+              "  session: pm.environment.get(\"sessionRef\") || \"not created yet\",",
+              "  order: response.orderReference || (response._embedded && response.reference) || pm.environment.get(\"orderReference\") || \"not created yet\",",
+              "  state: state || \"not applicable\",",
+              "  continuation: state === \"AWAIT_3DS\" ? \"required; use the returned payment link locally\" : \"not required by this response\",",
+              "  correlation: correlationId || \"not supplied\"",
+              "});"
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "uatGatewayBaseUrl",
+      "value": "https://api-gateway-uat.ngenius-payments.com",
+      "type": "string"
+    },
+    {
+      "key": "paypageBaseUrl",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "merchantRealmName",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "outletRef",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "createSessionApiKey",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "tokenizationSdkApiKey",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "merchantApiKey",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "createSessionAccessToken",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "tokenizationAccessToken",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "merchantAccessToken",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "sessionRef",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "orderReference",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "payerIp",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "paymentState",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "paymentReference",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "paymentContinuationUrl",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "advisedTokensJson",
+      "value": "[]",
+      "type": "string"
+    },
+    {
+      "key": "orderDetailsJson",
+      "value": "{\"action\": \"AUTH\", \"amount\": {\"currencyCode\": \"AED\", \"value\": 1500}, \"offerOnly\": []}",
+      "type": "string"
+    },
+    {
+      "key": "tokenUsageType",
+      "value": "ONCE_OFF",
+      "type": "string"
+    },
+    {
+      "key": "uiConfigJson",
+      "value": "{\"showTermsAndConditions\": true, \"showCardNumber\": true}",
+      "type": "string"
+    },
+    {
+      "key": "payOrderJson",
+      "value": "{\"action\": \"AUTH\", \"amount\": {\"currencyCode\": \"AED\", \"value\": 1500}}",
+      "type": "string"
+    }
+  ]
+}

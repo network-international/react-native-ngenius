@@ -1,6 +1,6 @@
 # Wallet tokenization and MCP delivery
 
-Status reviewed on 25 November 2026. These are delivery dependencies, not a claim of completed wallet or MCP support.
+Contract naming aligned with API Specification v32 on 3 December 2026; UAT evidence below remains the earlier check. These are delivery dependencies, not a claim of completed wallet or MCP support.
 
 ## Confirmed integration
 
@@ -9,7 +9,7 @@ Status reviewed on 25 November 2026. These are delivery dependencies, not a clai
 - Wallet buttons require both native readiness and an explicitly capable Add Wallet adapter. The built-in client remains disabled until its session endpoint is confirmed.
 - Explicit Apple `supportedNetworks` and Google `allowedCardNetworks` are native capture settings, separate from `paymentMethods.card`. A wallet-only outlet's empty card list does not establish which networks its wallet can use. The session delivery shape for wallet settings still requires confirmation.
 - Specification v29 now documents `PUT /api/outlets/{outletRef}/payment-tokenization-sessions/{sessionRef}/selected-payment-data` and a `{ tokenRef, currency }` example; the BFF DTO keeps currency optional. SDK `selectToken` already uses this route, with no automatic legacy-route retry.
-- Get Session has a boolean `isMcpSelected`. The client preserves explicit booleans. It does not turn this into MCP eligibility, a selected currency, or a rate.
+- Get Session `isMcpEnabled` is the merchant MCP enablement flag; `isMcpSelected` remains a compatibility alias. The client normalizes it to `mcpEnabled` (default false). It does not indicate that the shopper chose a currency, or supply transaction eligibility or a rate.
 
 ## Backend contracts required
 
@@ -17,7 +17,7 @@ Status reviewed on 25 November 2026. These are delivery dependencies, not a clai
 | --- | --- | --- |
 | Add Wallet | Session route, SDK authorization, request and success/error examples, verification outcomes | Submit the opaque native token and associate the resulting token with the same session |
 | Wallet configuration | Apple and Google public settings delivered for the outlet/session, including permitted wallet networks | Open the correct native sheet without moving business configuration into SDK initialization |
-| MCP initialization | Explicit eligibility/configuration and the authorized currency-list/quote operations | Load applicable currencies without treating an unselected flag as disabled MCP |
+| MCP initialization | Transaction eligibility and the authorized currency-list/quote operations | Merchant enablement comes from `isMcpEnabled`; eligible currencies and quotes still require their own server data |
 | MCP state | Selected currency/quote in Get Session, validity rules and the merchant callback shape | Restore the shopper's choice and keep displayed and persisted currency consistent |
 | UAT | Eligible token and configured outlet for successful selection/currency persistence, plus wallet and MCP setup | The route is reachable; the negative route check is not proof of successful persistence or payment |
 

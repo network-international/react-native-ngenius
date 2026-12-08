@@ -133,7 +133,6 @@ const createTokenizationClient = options => {
         path: TOKENIZATION_PATHS.getSession({
           outletRef: args?.outletRef, sessionRef: args?.sessionRef,
         }),
-        query: args?.skipConsent === true ? [['consentOff', 'true']] : [],
         parse: parseTokenizationSession,
         sanitizeError: true,
       }),

@@ -1,0 +1,24 @@
+// Build the demo against its installed RC package, never the sibling checkout.
+gradle.beforeProject { project ->
+    def compiler = System.getenv('NI_QA_D8_JAR')
+    if (compiler) {
+        project.buildscript.dependencies.add('classpath', project.files(compiler))
+    }
+}
+
+gradle.projectsEvaluated {
+    if (gradle.rootProject.name != 'SimpleIntegration') return
+    def sdk = gradle.rootProject.project(':network-international_react-native-ngenius')
+    def expected = new File(gradle.rootProject.projectDir,
+        '../node_modules/@network-international/react-native-ngenius/android').canonicalFile
+    if (sdk.projectDir.canonicalFile != expected) {
+        throw new GradleException('SDK native sources must come from the installed RC package')
+    }
+    println('RN_NATIVE_SDK_PACKAGE=' + sdk.projectDir.canonicalPath)
+    def app = gradle.rootProject.project(':app')
+    app.ext.react.extraPackagerArgs = ['--config',
+        new File(gradle.rootProject.projectDir, '../metro.config.js').canonicalPath]
+    app.tasks.named('bundleReleaseJsAndAssets') {
+        outputs.upToDateWhen { false }
+    }
+}

@@ -1,38 +1,24 @@
 const { resolveModeConfig } = require('../modeConfig');
-const { t } = require('../strings');
-const { UsageType } = require('../usageType');
 
-it.each(['en', 'fr', 'ar'])('defaults to a compact sheet and provides a localized optional return label in %s', language => {
-  expect(resolveModeConfig(undefined, language)).toEqual({
-    tokenType: UsageType.PERMANENT, returnButtonName: t(language, 'CONTINUE_SHOPPING'), returnButtonStyle: 'button',
-    presentation: 'bottomSheet', backdropBlur: false, addCardsBeforePay: false, sectionOrder: ['tokens', 'wallets', 'card'],
-    showSecurityNote: false, orderSummaryInitiallyExpanded: false, labels: {},
-  });
+it('defaults to full screen with blur on', () => {
+  expect(resolveModeConfig()).toMatchObject({ presentation: 'fullscreen', backdropBlur: true });
 });
-it.each(['text', 'link', 'button'])('supports merchant return label and %s presentation', style => {
-  expect(resolveModeConfig({ returnButtonName: ' BACK ', returnButtonStyle: style }).returnButtonName).toBe('BACK');
-  expect(resolveModeConfig({ returnButtonStyle: style }).returnButtonStyle).toBe(style);
+it.each([['full', 'fullscreen'], ['half', 'bottomSheet']])('maps %s to the native presentation', (screenLayout, presentation) => {
+  expect(resolveModeConfig({ screenLayout }).presentation).toBe(presentation);
 });
-it('falls back for missing/invalid values and ignores unsupported consent or artwork overrides', () => {
-  expect(resolveModeConfig({ returnButtonName: ' ', returnButtonStyle: 'hidden', labels: { pageTitle: 'Choose a method', consent: 'Injected', addCard: null }, consentText: 'Injected' })).toEqual({
-    tokenType: UsageType.PERMANENT, returnButtonName: t('en', 'CONTINUE_SHOPPING'), returnButtonStyle: 'button',
-    presentation: 'bottomSheet', backdropBlur: false, addCardsBeforePay: false, sectionOrder: ['tokens', 'wallets', 'card'],
-    showSecurityNote: false, orderSummaryInitiallyExpanded: false, labels: { pageTitle: 'Choose a method' },
-  });
-  expect(resolveModeConfig({ returnButtonName: 'line\nbreak' }).returnButtonName).toBe(t('en', 'CONTINUE_SHOPPING'));
+it.each([['on', true], ['off', false]])('honours blur %s', (blur, backdropBlur) => {
+  expect(resolveModeConfig({ screenLayout: 'half', blur }).backdropBlur).toBe(backdropBlur);
 });
-
-it('orders each supported payment section once and fills missing sections with defaults', () => {
-  expect(resolveModeConfig({ sectionOrder: ['card', 'unrecognized', 'card', 'tokens'], presentation: 'fullscreen',
-    backdropBlur: true, showSecurityNote: true })).toMatchObject({
-    sectionOrder: ['card', 'tokens', 'wallets'], presentation: 'fullscreen', backdropBlur: true, showSecurityNote: true,
-  });
+it('accepts the team example bluer spelling while preferring blur', () => {
+  expect(resolveModeConfig({ bluer: 'off' }).backdropBlur).toBe(false);
+  expect(resolveModeConfig({ blur: 'on', bluer: 'off' }).backdropBlur).toBe(true);
 });
-
-it('accepts optional order/title presentation and valid policy links without legal-copy overrides', () => {
-  expect(resolveModeConfig({ orderSummaryInitiallyExpanded: true, showSecurityNote: false,
-    privacyPolicyUrl: 'https://merchant.test/privacy', labels: { pageTitle: 'Complete your booking', pageSubtitle: 'Choose a method', orderSummary: 'Your visit' } }))
-    .toMatchObject({ orderSummaryInitiallyExpanded: true, showSecurityNote: false,
-      privacyPolicyUrl: 'https://merchant.test/privacy', labels: { pageTitle: 'Complete your booking', pageSubtitle: 'Choose a method', orderSummary: 'Your visit' } });
-  expect(resolveModeConfig({ privacyPolicyUrl: 'javascript:alert(1)' }).privacyPolicyUrl).toBeUndefined();
+it.each([undefined, null, [], { screenLayout: 'unknown', blur: false }])('uses defaults for invalid local settings (%j)', config => {
+  expect(resolveModeConfig(config)).toMatchObject({ presentation: 'fullscreen', backdropBlur: true });
+});
+it('does not accept session behaviour or former appearance overrides from SDK settings', () => {
+  expect(resolveModeConfig({ tokenType: 'ONCE_OFF', skipConsent: true, addCardsBeforePay: true,
+    finalScreen: 'no_show', presentation: 'bottomSheet', backdropBlur: false,
+    labels: { payByCard: 'Injected' }, sectionOrder: ['card'], showSecurityNote: true }))
+    .toEqual(resolveModeConfig());
 });

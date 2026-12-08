@@ -28,6 +28,8 @@ const { isWalletTokenizationAvailable, walletBackendPendingError } = require('./
 const { VERIFICATION_STATES, isBusyState } = require('./verificationStates');
 const { savedPaymentMethodSelection, defaultSelectedTokenRef } = require('./savedPaymentMethodSelection');
 const { resolveModeConfig } = require('./modeConfig');
+const { resolveSessionParams } = require('./sessionParams');
+const FINAL_SCREEN_DURATION_MS = 1500;
 const {
   paymentFailure, paymentSuccess, paymentCancellation, newVerifiedTokenRef,
 } = require('./paymentOutcome');
@@ -55,7 +57,6 @@ const NgeniusTokenization = ({
   paymentMethods,
   branding,
   language: languageProp,
-  skipConsent = false,
   tokenizationClient,
   outletRef,
   applePayConfig,
@@ -93,7 +94,10 @@ const NgeniusTokenization = ({
   onResultRef.current = onResult;
   onSelectionCompleteRef.current = onSelectionComplete;
   const resolvedModeConfig = useMemo(() => resolveModeConfig(modeConfig, language), [modeConfig, language]);
-  const { addCardsBeforePay, tokenType, showSecurityNote } = resolvedModeConfig;
+  const { showSecurityNote } = resolvedModeConfig;
+  const sessionParams = resolveSessionParams(savedTokens);
+  const skipConsent = sessionParams.showTermsAndConditions === false;
+  const usageType = sessionParams.usageType;
   const theme = useMemo(
     () => resolveTokenizationTheme(branding, { language }),
     [branding, language],
@@ -232,6 +236,9 @@ const NgeniusTokenization = ({
   useEffect(() => {
     const previous = previousSessionRef.current;
     if (previous.outletRef === outletRef && previous.sessionRef === tokenizationSessionRef) return;
+    if (selectionAttemptRef.current?.confirmed) {
+      reportSelectionComplete(selectionAttemptRef.current.confirmed);
+    }
     previousSessionRef.current = { outletRef, sessionRef: tokenizationSessionRef };
     terminalOutcomeRef.current = false;
     backendSessionRef.current = null;
@@ -253,9 +260,9 @@ const NgeniusTokenization = ({
     setSelectedTokenRef(null);
     setSelectionStatus('idle');
     setSelectionError(undefined);
-  }, [outletRef, tokenizationSessionRef, visible, order]);
+  }, [outletRef, tokenizationSessionRef, visible, order, reportSelectionComplete]);
 
-  // Get the merchant-provided session, including on retry or consent-mode changes.
+  // Get the merchant-provided session, including its behaviour settings, on open or retry.
   useEffect(() => {
     if (!visible) {
       setTnc({ loaded: false, url: undefined });
@@ -300,7 +307,7 @@ const NgeniusTokenization = ({
     setSavedTokens(LOADING_TOKENS);
     const load = async () => {
       try {
-        const response = await client.getSession({ outletRef, sessionRef: tokenizationSessionRef, skipConsent });
+        const response = await client.getSession({ outletRef, sessionRef: tokenizationSessionRef });
         if (!isCurrent() || journey.listRevision !== revision) return;
         if (!Array.isArray(response?.tokens)) throw new Error('Session token list is unavailable');
         const loadMcp = mcpConfigurationLoaderFor(client);
@@ -313,8 +320,9 @@ const NgeniusTokenization = ({
         setSavedTokens({
           loading: false, tokens, page, failed: false, amount, orderSummary,
           paymentMethods: sessionPaymentMethods, acceptedSchemes, maskPaymentInfo, mcp,
+          sessionParams: resolveSessionParams(response),
         });
-        setSelectedTokenRef(current => revision === 0 && !addCardsBeforePay
+        setSelectedTokenRef(current => revision === 0
           ? defaultSelectedTokenRef(tokens, current)
           : savedPaymentMethodSelection(tokens, current) ? current : null);
       } catch (error) {
@@ -325,7 +333,7 @@ const NgeniusTokenization = ({
     return () => {
       cancelled = true;
     };
-  }, [visible, outletRef, tokenizationSessionRef, skipConsent, refreshNonce, reportResult, addCardsBeforePay]);
+  }, [visible, outletRef, tokenizationSessionRef, refreshNonce, reportResult]);
 
   useEffect(() => {
     if (!visible) {
@@ -427,7 +435,7 @@ const NgeniusTokenization = ({
   selectionUiRef.current = {
     savedTokens: visibleTokens, selectedTokenRef, status, visible, selectionStatus,
     tokenizationSessionRef, outletRef, skipConsent, termsUrl: consent?.url,
-    language, methods, tokenType, addCardsBeforePay, actionsDisabled,
+    language, methods, usageType, sessionParams, actionsDisabled,
   };
   const isCurrentJourney = useCallback(() => {
     const latest = selectionUiRef.current;
@@ -480,11 +488,31 @@ const NgeniusTokenization = ({
     if (!isCurrent()) return;
     sessionRef.current.endNative();
     attempt.confirmed = tokenizationSessionRef;
+    if (selectionUiRef.current.sessionParams.showFinalScreen === true) {
+      restoreRnModal();
+      setStatus(VERIFICATION_STATES.READY);
+      setSelectionStatus('confirmed');
+      return;
+    }
     selectionAttemptRef.current = null;
     setSelectionClosed(true);
     sessionRef.current.close();
     reportSelectionComplete(tokenizationSessionRef);
-  }, [handleActionFailure, isCurrentJourney, outletRef, reportSelectionComplete, tokenizationSessionRef]);
+  }, [handleActionFailure, isCurrentJourney, outletRef, reportSelectionComplete, restoreRnModal, tokenizationSessionRef]);
+
+  useEffect(() => {
+    if (selectionStatus !== 'confirmed') return undefined;
+    const attempt = selectionAttemptRef.current;
+    if (!attempt?.confirmed) return undefined;
+    const timer = setTimeout(() => {
+      if (selectionAttemptRef.current !== attempt || !isCurrentJourney()) return;
+      selectionAttemptRef.current = null;
+      setSelectionClosed(true);
+      sessionRef.current.close();
+      reportSelectionComplete(attempt.confirmed);
+    }, FINAL_SCREEN_DURATION_MS);
+    return () => clearTimeout(timer);
+  }, [selectionStatus, isCurrentJourney, reportSelectionComplete]);
 
   const applyAddOutcome = useCallback(({ state, result, updatedTokenList, error }, previous, method) => {
     const journey = backendSessionRef.current;
@@ -500,18 +528,6 @@ const NgeniusTokenization = ({
       setTnc(current => ({ loaded: true, url: tncUrl ?? current.url }));
       setSavedTokens(current => ({ ...current, loading: false, tokens, page, failed: false }));
       setSelectedTokenRef(current => savedPaymentMethodSelection(tokens, current) ? current : null);
-      if (method === 'CARD' && addCardsBeforePay) {
-        const previousRefs = new Set(previous.tokens.map(token => token?.tokenRef));
-        const addedCard = tokens.some(token => token?.type === 'CARD' &&
-          !previousRefs.has(token.tokenRef) && savedPaymentMethodSelection(tokens, token.tokenRef));
-        if (addedCard) {
-          sessionRef.current.endNative();
-          setStatus(VERIFICATION_STATES.READY);
-          restoreRnModal();
-          return;
-        }
-        return handleActionFailure({ stage: 'add', error: error || result, legacyResult: result, method });
-      }
       const tokenRef = newVerifiedTokenRef(previous.tokens, tokens, method, {
         previousPage: previous.page, updatedPage: page,
       });
@@ -522,7 +538,7 @@ const NgeniusTokenization = ({
       }
     }
     handleActionFailure({ stage: 'add', error: error || result, legacyResult: result, method });
-  }, [addCardsBeforePay, handleActionFailure, persistSelection, restoreRnModal]);
+  }, [handleActionFailure, persistSelection, restoreRnModal]);
 
   const onSelectMethod = useCallback(
     async method => {
@@ -530,8 +546,7 @@ const NgeniusTokenization = ({
       if (
         !isCurrentJourney() || terminalOutcomeRef.current || current.savedTokens.loading ||
         current.savedTokens.failed || current.actionsDisabled ||
-        !Object.is(current.tokenType, tokenType) ||
-        current.addCardsBeforePay !== addCardsBeforePay ||
+        !Object.is(current.usageType, usageType) ||
         current.skipConsent !== skipConsent || current.termsUrl !== consent?.url || current.language !== language ||
         !current.methods.includes(method) ||
         ![VERIFICATION_STATES.READY, VERIFICATION_STATES.FAILED].includes(current.status) ||
@@ -543,9 +558,10 @@ const NgeniusTokenization = ({
         if (!isCurrent() || !sessionRef.current.tryBeginNative()) return;
         handleActionFailure({ stage: 'add', error, legacyResult: error, method });
       };
-      let usageType;
+      let validatedUsageType;
       try {
-        usageType = validateUsageType(tokenType);
+        // Card usage is set by Create Session and enforced by the backend.
+        if (method !== 'CARD') validatedUsageType = validateUsageType(usageType);
       } catch (error) {
         rejectAction(error);
         return;
@@ -595,7 +611,6 @@ const NgeniusTokenization = ({
             client: sessionClient,
             outletRef,
             sessionRef: tokenizationSessionRef,
-            usageType,
             getConsentData,
             isCurrent,
             onVerifying: () => {
@@ -609,13 +624,13 @@ const NgeniusTokenization = ({
               colors: mapNativeCardColors(theme),
               rtl: language === 'ar',
               acceptedSchemes: current.savedTokens.acceptedSchemes,
-              maskPaymentInfo: current.savedTokens.maskPaymentInfo !== false,
+              maskPaymentInfo: current.sessionParams.showCardNumber === false,
               ...(showSecurityNote ? { securityNote: t(language, 'CARD_DETAILS_SECURE') } : {}),
               labels: {
-                title: t(language, addCardsBeforePay ? 'ADD_NEW_CARD' : 'PAY_BY_CARD'),
+                title: t(language, 'PAY_BY_CARD'),
                 cardInformation: t(language, 'CARD_INFORMATION'),
                 pan: t(language, 'CARD_NUMBER'),
-                panPlaceholder: '•••• •••• •••• 1234',
+                panPlaceholder: current.sessionParams.showCardNumber === false ? '•••• •••• •••• 1234' : '1234 1234 1234 1234',
                 acceptedSchemes: t(language, 'ACCEPTED_CARD_SCHEMES'),
                 expiry: t(language, 'CARD_EXPIRY'),
                 expiryPlaceholder: t(language, 'CARD_EXPIRY_PLACEHOLDER'),
@@ -623,7 +638,7 @@ const NgeniusTokenization = ({
                 cvvPlaceholder: 'CVV',
                 name: t(language, 'CARDHOLDER_NAME'),
                 namePlaceholder: t(language, 'CARDHOLDER_PLACEHOLDER'),
-                submit: t(language, addCardsBeforePay ? 'ADD_CARD' : 'PAY'),
+                submit: t(language, 'PAY'),
                 cancel: t(language, 'CANCEL'),
                 back: t(language, 'BACK'),
                 processing: t(language, 'VERIFYING_PAYMENT_METHOD'),
@@ -660,7 +675,7 @@ const NgeniusTokenization = ({
           client: sessionClient,
           outletRef,
           sessionRef: tokenizationSessionRef,
-          usageType,
+          usageType: validatedUsageType,
           order: walletOrder,
           getConsentData,
           isCurrent,
@@ -693,8 +708,7 @@ const NgeniusTokenization = ({
       googlePayConfig,
       sessionClient,
       outletRef,
-      tokenType,
-      addCardsBeforePay,
+      usageType,
       resolvedModeConfig.presentation,
       showSecurityNote,
       applyAddOutcome,

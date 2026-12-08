@@ -18,8 +18,9 @@ import {
   NgeniusTokenization,
   createTokenizationClient,
 } from '@network-international/react-native-ngenius';
-const { registerCardContext } = require('../../src/tokenization/cardContext');
-const { registerMcpConfigurationLoader } = require('../../src/tokenization/mcpConfiguration');
+// Offline fixtures use the installed SDK package's internal registries.
+const { registerCardContext } = require('@network-international/react-native-ngenius/src/tokenization/cardContext');
+const { registerMcpConfigurationLoader } = require('@network-international/react-native-ngenius/src/tokenization/mcpConfiguration');
 
 const PREVIEW_SESSION_REF = 'preview-session';
 const PREVIEW_BASE = 'https://offline-preview.invalid';
@@ -74,10 +75,14 @@ const PREVIEW_SCENARIOS = [
   { id: 'notFound', label: 'Outlet or session not found' },
   { id: 'loading', label: 'Slow session loading' },
   { id: 'cardForm', label: 'Native card form · preview only' },
-  { id: 'cardFormUnmasked', label: 'Native card form · visible test number' },
+  { id: 'cardFormUnmasked', label: 'Session: card number shown' },
+  { id: 'cardFormMasked', label: 'Session: card number hidden' },
+  { id: 'sessionNoTerms', label: 'Session: no terms · once-off token' },
+  { id: 'noFinalScreen', label: 'Session: no final screen' },
+  { id: 'showFinalScreen', label: 'Session: show confirmation screen' },
   { id: 'legacySession', label: 'Legacy top-level Get Session fields' },
 ];
-const NATIVE_CARD_PREVIEW_SCENARIOS = ['cardForm', 'cardFormUnmasked'];
+const NATIVE_CARD_PREVIEW_SCENARIOS = ['cardForm', 'cardFormUnmasked', 'cardFormMasked', 'sessionNoTerms'];
 const EMPTY_PREVIEW_SCENARIOS = [
   'new',
   'declined',
@@ -178,6 +183,8 @@ const QA_STYLES = {
 // Offline mock of the Get Session checkout context, shaped like the Tokenization API
 // Specification. Not a live UAT response.
 const PREVIEW_CONTEXT = {
+  uiConfig: { showTermsAndConditions: true, showCardNumber: true },
+  isMcpEnabled: false,
   paymentMethods: {
     card: ['VISA', 'MASTERCARD'],
     wallet: ['APPLE_PAY', 'GOOGLE_PAY'],
@@ -230,11 +237,15 @@ export const previewTransport =
       status: 200,
       text: JSON.stringify({
         [scenario === 'legacySession' ? 'tokens' : 'advisedTokens']:
-          EMPTY_PREVIEW_SCENARIOS.includes(scenario) ? [] : PREVIEW_SAVED,
-        ...(scenario === 'cardFormUnmasked' ? { maskPaymentInfo: false } : {}),
+          (EMPTY_PREVIEW_SCENARIOS.includes(scenario) || NATIVE_CARD_PREVIEW_SCENARIOS.includes(scenario)) ? [] : PREVIEW_SAVED,
         ...(scenario === 'legacySession'
           ? PREVIEW_LEGACY_CONTEXT
           : PREVIEW_CONTEXT),
+        ...(scenario === 'cardFormUnmasked' ? { uiConfig: { showCardNumber: true } } : {}),
+        ...(scenario === 'cardFormMasked' ? { uiConfig: { showCardNumber: false } } : {}),
+        ...(scenario === 'sessionNoTerms' ? { uiConfig: { showTermsAndConditions: false }, tokenUsageType: 'ONCE_OFF' } : {}),
+        ...(scenario === 'noFinalScreen' ? { uiConfig: { showFinalScreen: false } } : {}),
+        ...(scenario === 'showFinalScreen' ? { uiConfig: { ...PREVIEW_CONTEXT.uiConfig, showFinalScreen: true } } : {}),
         tncUrl: 'https://example.com/preview-terms',
       }),
     };
@@ -357,14 +368,10 @@ export default function TokenizationQA() {
   const [merchantTheme, setMerchantTheme] = useState(0);
   const [preview, setPreview] = useState(false);
   const [scenarioIndex, setScenarioIndex] = useState(0);
-  const [fullscreen, setFullscreen] = useState(false);
-  const [backdropBlur, setBackdropBlur] = useState(false);
-  const [cardFirst, setCardFirst] = useState(false);
-  const [showReturn, setShowReturn] = useState(false);
-  const [showSecurityNote, setShowSecurityNote] = useState(false);
+  const [fullscreen, setFullscreen] = useState(true);
+  const [backdropBlur, setBackdropBlur] = useState(true);
   const [result, setResult] = useState(null);
   const [mcpPreviewResult, setMcpPreviewResult] = useState(null);
-  const [skipConsentPreview, setSkipConsentPreview] = useState(true);
   const [appearanceOpen, setAppearanceOpen] = useState(false);
   const [walletOptionsOpen, setWalletOptionsOpen] = useState(false);
   const [walletConfig, setWalletConfig] = useState('');
@@ -561,12 +568,6 @@ export default function TokenizationQA() {
                       Merchant branding: {brand.name}
                     </Text>
                   </TouchableOpacity>
-                  {toggleRow(
-                    'Skip consent in preview',
-                    'Preview skip consent',
-                    skipConsentPreview,
-                    setSkipConsentPreview,
-                  )}
                 </>
               ) : (
                 <>
@@ -628,7 +629,8 @@ export default function TokenizationQA() {
                   <Text style={QA_STYLES.helper}>
                     Create the session through the gateway first. Amount,
                     summary and supported card schemes are loaded by the SDK
-                    from Get Session.
+                    from Get Session. UI behaviour comes from uiConfig.
+                    Token usage is set by the backend during session creation.
                   </Text>
                 </>
               )}
@@ -657,24 +659,6 @@ export default function TokenizationQA() {
                     'Blur backdrop',
                     backdropBlur,
                     setBackdropBlur,
-                  )}
-                  {toggleRow(
-                    'Pay by card first',
-                    'Pay by card first',
-                    cardFirst,
-                    setCardFirst,
-                  )}
-                  {toggleRow(
-                    'Show Continue Shopping',
-                    'Continue Shopping',
-                    showReturn,
-                    setShowReturn,
-                  )}
-                  {toggleRow(
-                    'Show card security note',
-                    'Card security note',
-                    showSecurityNote,
-                    setShowSecurityNote,
                   )}
                   <TouchableOpacity
                     testID="qa-language"
@@ -818,22 +802,13 @@ export default function TokenizationQA() {
       {visible ? (
         <NgeniusTokenization
           visible
-          paymentMethods={showReturn ? ['CONTINUE_SHOPPING'] : undefined}
           tokenizationClient={preview ? previewClient : client}
           outletRef={preview ? PREVIEW_OUTLET : connection.outletRef}
-          skipConsent={preview ? skipConsentPreview : true}
           language={language}
           branding={preview ? brand.branding : undefined}
           modeConfig={{
-            tokenType: preview ? undefined : 'ONCE_OFF',
-            addCardsBeforePay: !(
-              preview &&
-              ['new', ...NATIVE_CARD_PREVIEW_SCENARIOS].includes(scenario.id)
-            ),
-            presentation: fullscreen ? 'fullscreen' : 'bottomSheet',
-            backdropBlur,
-            sectionOrder: cardFirst ? ['card', 'tokens', 'wallets'] : undefined,
-            showSecurityNote,
+            screenLayout: fullscreen ? 'full' : 'half',
+            blur: backdropBlur ? 'on' : 'off',
           }}
           googlePayConfig={config.googlePay}
           applePayConfig={config.applePay}

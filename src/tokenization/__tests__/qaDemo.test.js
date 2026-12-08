@@ -11,6 +11,10 @@ jest.mock('@network-international/react-native-ngenius', () => ({
   NgeniusTokenization: 'NgeniusTokenization',
   createTokenizationClient: jest.fn(() => ({})),
 }), { virtual: true });
+jest.mock('@network-international/react-native-ngenius/src/tokenization/cardContext',
+  () => require('../cardContext'), { virtual: true });
+jest.mock('@network-international/react-native-ngenius/src/tokenization/mcpConfiguration',
+  () => require('../mcpConfiguration'), { virtual: true });
 const React = require('react');
 const renderer = require('react-test-renderer');
 const { act } = renderer;
@@ -22,15 +26,22 @@ let tree;
 const byId = testID => tree.root.findByProps({ testID }).props;
 const press = testID => act(() => byId(testID).onPress());
 const continueToMerchant = () => press('qa-continue');
+const choosePreviewScenario = label => {
+  for (let index = 0; index < 32; index++) {
+    if (JSON.stringify(tree.toJSON()).includes(label)) return;
+    press('qa-preview-scenario');
+  }
+  throw new Error(`Preview scenario not found: ${label}`);
+};
 
 it.each([
-  [2, 'available', 'MCP fixture loaded · USD and EUR'],
-  [3, 'disabled', 'MCP fixture disabled · no currencies'],
-  [4, 'unavailable', 'MCP fixture unavailable'],
-])('shows the outcome of offline MCP initialization case %s', async (scenarioIndex, status, summary) => {
+  ['MCP initialization · enabled', 'available', 'MCP fixture loaded · USD and EUR'],
+  ['MCP initialization · disabled', 'disabled', 'MCP fixture disabled · no currencies'],
+  ['MCP initialization · unavailable', 'unavailable', 'MCP fixture unavailable'],
+])('shows the outcome of offline MCP initialization case %s', async (scenarioLabel, status, summary) => {
   act(() => { tree = renderer.create(React.createElement(QA)); });
   act(() => byId('qa-preview').onValueChange(true));
-  for (let index = 0; index < scenarioIndex; index++) press('qa-preview-scenario');
+  choosePreviewScenario(scenarioLabel);
   continueToMerchant();
   press('qa-open-tokenization');
   const checkout = tree.root.findByType('NgeniusTokenization').props;
@@ -58,7 +69,8 @@ it('opens preview without a credential exchange or network and supports all demo
     const screen = tree.root.findByType('NgeniusTokenization');
     expect(screen.props.language).toBe(language);
     expect(screen.props.sessionRef).toBe('preview-session');
-    expect(screen.props.skipConsent).toBe(true);
+    expect(screen.props).not.toHaveProperty('skipConsent');
+    expect(screen.props.modeConfig).toEqual({ screenLayout: 'full', blur: 'on' });
     act(() => screen.props.onCancel());
     press('qa-edit-settings');
     press('qa-language');
@@ -77,9 +89,9 @@ it('keeps the runtime token out of props/storage and clears its provider on clos
   const provider = sdk.createTokenizationClient.mock.calls.find(([options]) => options.baseUrl === 'https://sdk-test.invalid')[0].getAccessToken;
   await expect(provider()).resolves.toBe('fixture-short-lived');
   const screen = tree.root.findByType('NgeniusTokenization');
-  expect(screen.props.skipConsent).toBe(true);
+  expect(screen.props).not.toHaveProperty('skipConsent');
   expect(screen.props.sessionRef).toBe('merchant-session');
-  expect(screen.props.modeConfig.tokenType).toBe('ONCE_OFF');
+  expect(screen.props.modeConfig).toEqual({ screenLayout: 'full', blur: 'on' });
   expect(screen.props.outletRef).toBe('merchant-outlet');
   expect(screen.props.branding).toBeUndefined();
   expect(JSON.stringify(screen.props)).not.toContain('fixture-short-lived');
@@ -127,6 +139,7 @@ it('drives the offline session preview and closes after confirmed selection', as
   expect(session.paymentMethods).toEqual({ card: ['VISA', 'MASTERCARD'], wallet: ['APPLE_PAY', 'GOOGLE_PAY'] });
   expect(session.orderDetails).toMatchObject({ action: 'AUTH', amount: { currencyCode: 'AED', value: 1500 } });
   expect(session.orderDetails).not.toHaveProperty('paymentMethods');
+  expect(session.uiConfig).not.toHaveProperty('showFinalScreen');
   expect(session).not.toHaveProperty('tokens');
   expect(session).not.toHaveProperty('amount');
   expect(screen.props.order).toBeUndefined();
@@ -136,7 +149,7 @@ it('drives the offline session preview and closes after confirmed selection', as
   expect(tree.root.findAllByType('NgeniusTokenization')).toHaveLength(0);
 });
 
-it('sets presentation, branding and optional checkout return in the preview', () => {
+it('sets the two local appearance settings and preview branding', () => {
   act(() => { tree = renderer.create(React.createElement(QA)); });
   const toggle = accessibilityLabel => tree.root.findByProps({ accessibilityLabel }).props.onValueChange;
   act(() => {
@@ -145,20 +158,18 @@ it('sets presentation, branding and optional checkout return in the preview', ()
   press('qa-appearance-options');
   act(() => {
     byId('qa-merchant-theme').onPress();
-    toggle('Fullscreen')(true);
-    toggle('Blur backdrop')(true);
-    toggle('Pay by card first')(true);
-    toggle('Continue Shopping')(true);
+    toggle('Fullscreen')(false);
+    toggle('Blur backdrop')(false);
   });
   continueToMerchant();
   press('qa-open-tokenization');
   const screen = tree.root.findByType('NgeniusTokenization');
   expect(screen.props.branding).toMatchObject({ buttonColour: '#9C402A' });
-  expect(screen.props.paymentMethods).toEqual(['CONTINUE_SHOPPING']);
+  expect(screen.props.paymentMethods).toBeUndefined();
   expect(screen.props.order).toBeUndefined();
   expect(screen.props.orderDetails).toBeUndefined();
   expect(screen.props.modeConfig).toMatchObject({
-    presentation: 'fullscreen', backdropBlur: true, sectionOrder: ['card', 'tokens', 'wallets'],
+    screenLayout: 'half', blur: 'off',
   });
   act(() => screen.props.onResult({ statusCode: 402, message: 'Payment session expired.', sessionID: 'preview-session' }));
   expect(tree.root.findAllByType('NgeniusTokenization')).toHaveLength(1);
@@ -172,8 +183,12 @@ it('uses distinct fixtures for invalid initialization, expiry during selection, 
   await expect(previewTransport('expired')(get)).resolves.toMatchObject({ status: 200 });
   await expect(previewTransport('expired')(put)).resolves.toEqual({ status: 401 });
   expect(JSON.parse((await previewTransport('new')(get)).text).advisedTokens).toEqual([]);
+  expect(JSON.parse((await previewTransport('new')(get)).text).uiConfig)
+    .not.toHaveProperty('showFinalScreen');
+  expect(JSON.parse((await previewTransport('showFinalScreen')(get)).text).uiConfig)
+    .toMatchObject({ showFinalScreen: true, showTermsAndConditions: true, showCardNumber: true });
   expect(JSON.parse((await previewTransport('cardFormUnmasked')(get)).text))
-    .toMatchObject({ advisedTokens: [], maskPaymentInfo: false });
+    .toMatchObject({ advisedTokens: [], uiConfig: { showCardNumber: true } });
   const legacy = JSON.parse((await previewTransport('legacySession')(get)).text);
   expect(legacy).toMatchObject({ amount: { currencyCode: 'AED', value: 100 }, paymentMethods: { card: ['VISA', 'MASTERCARD'] } });
   expect(legacy.tokens).toHaveLength(2);
