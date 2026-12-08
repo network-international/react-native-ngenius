@@ -65,6 +65,7 @@ const TokenizationScreen = ({
   language,
   consent,
   methods,
+  checkingWalletAvailability = false,
   status,
   errorMessage,
   savedTokens,
@@ -129,12 +130,16 @@ const TokenizationScreen = ({
   const showLoadError = Boolean(loadError || savedTokens?.failed || importStatus === 'error');
   const showActionError = Boolean(errorMessage || selectionError ||
     status === VERIFICATION_STATES.FAILED || selectionStatus === 'failed');
-  const closeLabel = showLoadError || status === VERIFICATION_STATES.SUCCESS ? t(language, 'CLOSE') : t(language, 'CANCEL');
   const showWallets = methods.some(method => method === 'APPLE_PAY' || method === 'GOOGLE_PAY');
   const visibleSections = (modeConfig.sectionOrder || DEFAULT_SECTION_ORDER).filter(section => {
     if (section === 'tokens') return hasSavedTokens;
     return section === 'wallets' ? showWallets : methods.includes('CARD');
   });
+  const loadingMethods = loadingTokens || (checkingWalletAvailability && visibleSections.length === 0);
+  const noAvailableMethods = showMethods && !loadingMethods && !showLoadError && visibleSections.length === 0;
+  const closeLabel = showLoadError || noAvailableMethods || status === VERIFICATION_STATES.SUCCESS
+    ? t(language, 'CLOSE')
+    : t(language, 'CANCEL');
   const payLabel = labels.pay || labels.usePaymentMethod || t(language, 'PAY');
   const notice = <ConsentNotice information={consent} language={language}
     styles={styles} privacyPolicyUrl={modeConfig.privacyPolicyUrl} />;
@@ -190,7 +195,7 @@ const TokenizationScreen = ({
           </View>
         </View>
         {!selectionConfirmed ? <Text testID="tokenization-page-title" accessibilityRole="header" style={styles.pageTitle}>
-          {showLoadError ? t(language, 'CHECKOUT_UNAVAILABLE') : labels.pageTitle || t(language, 'SELECT_PAYMENT_METHOD')}
+          {showLoadError || noAvailableMethods ? t(language, 'CHECKOUT_UNAVAILABLE') : labels.pageTitle || t(language, 'SELECT_PAYMENT_METHOD')}
         </Text> : null}
         {!showLoadError && labels.pageSubtitle ? <Text testID="tokenization-page-subtitle" style={styles.pageSubtitle}>{labels.pageSubtitle}</Text> : null}
         {!selectionConfirmed && !loadingTokens && !showLoadError && !showActionError ? <OrderSummary value={orderSummary} styles={styles} labels={orderLabels}
@@ -201,8 +206,11 @@ const TokenizationScreen = ({
         ) : selectionPending ? (
           <SelectionStatusView styles={styles} spinnerColor={theme.branding.focusColor}
             loadingLabel={labels.selectionPending || t(language, 'SELECTING_PAYMENT_METHOD')} />
-        ) : loadingTokens ? (
-          <SavedTokensSkeleton styles={styles} label={t(language, 'SAVED_TOKENS_LOADING')} />
+        ) : loadingMethods ? (
+          <SavedTokensSkeleton
+            styles={styles}
+            label={t(language, loadingTokens ? 'SAVED_TOKENS_LOADING' : 'CHECKING_WALLET_AVAILABILITY')}
+          />
         ) : showLoadError ? (
           <>
             <ErrorBanner styles={styles} testID="token-import-error">
@@ -226,7 +234,12 @@ const TokenizationScreen = ({
                   selectionStatus === 'failed' ? 'PAYMENT_METHOD_SELECTION_FAILED' : 'PAYMENT_METHOD_ADD_FAILED')}
               </ErrorBanner>
             ) : null}
-            <View testID="tokenization-method-list" style={styles.methods}>
+            {noAvailableMethods && !showActionError ? (
+              <ErrorBanner styles={styles} testID="tokenization-no-methods">
+                {t(language, 'NO_PAYMENT_METHODS_AVAILABLE')}
+              </ErrorBanner>
+            ) : null}
+            {visibleSections.length > 0 ? <View testID="tokenization-method-list" style={styles.methods}>
               {visibleSections.map((section, index) => (
                 <React.Fragment key={section}>
                   {index > 0 ? (
@@ -237,7 +250,7 @@ const TokenizationScreen = ({
                   {sectionView(section)}
                 </React.Fragment>
               ))}
-            </View>
+            </View> : null}
           </>
         ) : (
           <StatusView

@@ -65,6 +65,34 @@ it('shows how to refresh the offline preview when every test quote expires', asy
   expect(byId('tokenization-mcp-EUR')[0].props.disabled).toBe(true);
 });
 
+it('announces an unavailable checkout once the only wallet readiness check finishes', async () => {
+  const props = await renderScreen({ methods: [], checkingWalletAvailability: true,
+    modeConfig: { presentation: 'fullscreen' } });
+  expect(byId('saved-tokens-loading')).toHaveLength(1);
+  expect(byId('tokenization-no-methods')).toHaveLength(0);
+  act(() => tree.update(React.createElement(TokenizationScreen, { ...props, checkingWalletAvailability: false })));
+  expect(byId('saved-tokens-loading')).toHaveLength(0);
+  expect(byId('tokenization-page-title')[0].props.children).toBe('Checkout unavailable');
+  expect(byId('tokenization-no-methods')[0].props.accessibilityRole).toBe('alert');
+  expect(byId('tokenization-method-list')).toHaveLength(0);
+  const close = byId('tokenization-cancel')[0];
+  act(() => close.props.onPress());
+  expect(props.onCancel).toHaveBeenCalledWith('cancel');
+});
+
+it('keeps a saved method actionable while new wallet availability is being checked', async () => {
+  const onConfirmSavedToken = jest.fn();
+  await renderScreen({ methods: [], checkingWalletAvailability: true,
+    savedTokens: { tokens: [verified] }, selectedTokenRef: verified.tokenRef,
+    onSelectToken: jest.fn(), onConfirmSavedToken });
+  expect(byId('saved-tokens-loading')).toHaveLength(0);
+  expect(byId('tokenization-no-methods')).toHaveLength(0);
+  const confirm = byId('tokenization-confirm-saved')[0];
+  expect(confirm.props.disabled).toBe(false);
+  act(() => confirm.props.onPress());
+  expect(onConfirmSavedToken).toHaveBeenCalledWith(verified.tokenRef);
+});
+
 it('selects verified tokens by reference without conflating matching last4 or displaying references', () => {
   const onSelectToken = jest.fn();
   act(() => { tree = renderer.create(React.createElement(SavedTokens, { value: { tokens: [verified, another, pending, failed] }, language: 'en', styles: {}, selectedTokenRef: another.tokenRef, onSelectToken })); });
