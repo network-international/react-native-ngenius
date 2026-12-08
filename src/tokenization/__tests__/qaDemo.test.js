@@ -23,6 +23,26 @@ let tree;
 const byId = testID => tree.root.findByProps({ testID }).props;
 const press = testID => act(() => byId(testID).onPress());
 const continueToMerchant = () => press('qa-continue');
+
+it('previews a saved wallet and rejects selection for a different checkout', async () => {
+  const transport = previewTransport('savedWallet');
+  const { text } = await transport({ method: 'GET' });
+  expect(JSON.parse(text).advisedTokens).toMatchObject([
+    { type: 'CARD', status: 'VERIFIED' },
+    { type: 'WALLET', walletType: 'APPLE_PAY', tokenRef: 'preview-wallet', status: 'VERIFIED' },
+  ]);
+  const path = 'https://offline-preview.invalid/api/outlets/preview-outlet/payment-tokenization-sessions';
+  const body = { tokenRef: 'preview-wallet' };
+  await expect(transport({ method: 'PUT', url: `${path}/preview-session/selected-payment-data`, body }))
+    .resolves.toEqual({ status: 204 });
+  await expect(transport({ method: 'PUT', url: `${path}/different-session/selected-payment-data`, body }))
+    .resolves.toEqual({ status: 400 });
+});
+
+it('previews an active session with no eligible methods', async () => {
+  const { text } = await previewTransport('noMethods')({ method: 'GET' });
+  expect(JSON.parse(text)).toMatchObject({ advisedTokens: [], paymentMethods: { card: [], wallet: [] } });
+});
 const setLiveConnection = () => {
   act(() => {
     byId('qa-base-url').onChangeText(' https://sdk-test.invalid/ ');

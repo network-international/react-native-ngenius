@@ -103,8 +103,9 @@ const NgeniusTokenization = ({
   );
   const [status, setStatus] = useState(VERIFICATION_STATES.READY);
   const [errorMessage, setErrorMessage] = useState(undefined);
-  const [applePaySupported, setApplePaySupported] = useState(false);
-  const [googlePaySupported, setGooglePaySupported] = useState(false);
+  const [walletSupport, setWalletSupport] = useState(null);
+  const platform = Platform.OS;
+  const walletProbeConfig = platform === 'android' ? googlePayConfig : applePayConfig;
   const [hideForNative, setHideForNative] = useState(false);
   const [cardFormOpen, setCardFormOpen] = useState(false);
   const sheetHeight = useRef(undefined);
@@ -333,45 +334,32 @@ const NgeniusTokenization = ({
 
   useEffect(() => {
     if (!visible) {
-      return;
+      setWalletSupport(null);
+      return undefined;
     }
+    if (platform !== 'ios' && platform !== 'android') return undefined;
 
     let cancelled = false;
     const loadWalletSupport = async () => {
-      if (Platform.OS === 'ios') {
-        try {
-          const supported = applePayConfig?.supportedNetworks !== undefined
-            ? await isApplePayTokenizationSupported(applePayConfig)
-            : await isApplePaySupported();
-          if (!cancelled) {
-            setApplePaySupported(Boolean(supported));
-          }
-        } catch {
-          if (!cancelled) {
-            setApplePaySupported(false);
-          }
-        }
+      let supported = false;
+      try {
+        supported = Boolean(platform === 'ios'
+          ? (walletProbeConfig?.supportedNetworks !== undefined
+            ? await isApplePayTokenizationSupported(walletProbeConfig)
+            : await isApplePaySupported())
+          : await isGooglePaySupported(walletProbeConfig || { environment: 'PRODUCTION' }));
+      } catch {
+        supported = false;
       }
-      if (Platform.OS === 'android') {
-        try {
-          const supported = await isGooglePaySupported(
-            googlePayConfig || { environment: 'PRODUCTION' },
-          );
-          if (!cancelled) {
-            setGooglePaySupported(Boolean(supported));
-          }
-        } catch {
-          if (!cancelled) {
-            setGooglePaySupported(false);
-          }
-        }
+      if (!cancelled) {
+        setWalletSupport({ platform, config: walletProbeConfig, supported });
       }
     };
     loadWalletSupport();
     return () => {
       cancelled = true;
     };
-  }, [visible, applePayConfig, googlePayConfig]);
+  }, [visible, platform, walletProbeConfig]);
 
   useEffect(() => {
     if (!hideForNative || Platform.OS !== 'ios') {
@@ -409,13 +397,23 @@ const NgeniusTokenization = ({
     ? null
     : normalizeOrderDetails({ orderDetails: { amount, orderSummary }, language }),
   [loading, failed, amount, orderSummary, language]);
-  const methods = loading || failed ? [] : getTokenizationMethods(visibleTokens.paymentMethods, {
+  const walletSupported = walletSupport?.platform === platform && walletSupport.config === walletProbeConfig
+    ? walletSupport.supported
+    : undefined;
+  const methodOptions = {
     paymentMethods,
-    platform: Platform.OS,
-    applePaySupported,
-    googlePaySupported,
+    platform,
+    applePaySupported: walletSupported,
+    googlePaySupported: walletSupported,
     walletTokenizationAvailable: isWalletTokenizationAvailable(sessionClient),
-  });
+  };
+  const methods = loading || failed ? [] : getTokenizationMethods(visibleTokens.paymentMethods, methodOptions);
+  const checkingWalletAvailability = !loading && !failed && methods.length === 0 &&
+    walletSupported === undefined && getTokenizationMethods(visibleTokens.paymentMethods, {
+      ...methodOptions,
+      applePaySupported: true,
+      googlePaySupported: true,
+    }).some(method => method !== 'CARD');
   const selectionUiRef = useRef(null);
   selectionUiRef.current = {
     savedTokens: visibleTokens, selectedTokenRef, status, visible, selectionStatus,
@@ -794,6 +792,7 @@ const NgeniusTokenization = ({
           canRetryLoad={loadFailure?.retryable === true}
           onRetrySavedTokens={retrySavedTokens}
           methods={methods}
+          checkingWalletAvailability={checkingWalletAvailability}
           status={cardFormOpen ? VERIFICATION_STATES.READY : status}
           errorMessage={errorMessage}
           actionsDisabled={actionsDisabled || cardFormOpen}
