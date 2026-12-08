@@ -291,3 +291,14 @@ it('boots the public demo entry without loading legacy gateway config or direct-
   expect(byId('qa-base-url').value).toBe('');
   expect(byId('qa-outlet-ref').value).toBe('');
 });
+
+
+it.each([
+  ['cardFormUnmasked', true],
+  ['cardFormMasked', false],
+])('changes only card-number visibility in the %s session preview', async (scenario, showCardNumber) => {
+  const { text } = await previewTransport(scenario)({ method: 'GET' });
+  const session = JSON.parse(text);
+  expect(session.uiConfig).toMatchObject({ showTermsAndConditions: true, showCardNumber });
+  expect(session.uiConfig).not.toHaveProperty('showFinalScreen');
+});

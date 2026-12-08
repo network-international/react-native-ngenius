@@ -240,7 +240,7 @@ PODS:
   - React-jsinspector (0.70.3)
   - React-logger (0.70.3):
     - glog
-  - react-native-ni-sdk (3.3.0-rc-non-production.1):
+  - react-native-ni-sdk (3.3.0-rc-non-production.2):
     - NISdk (= 6.1.6)
     - React
   - React-perflogger (0.70.3)
@@ -463,7 +463,7 @@ SPEC CHECKSUMS:
   React-jsiexecutor: 7e2e1772ef7b97168c880eeaf3749d8c145ffd6e
   React-jsinspector: 0553c9fe7218e1f127be070bd5a4d2fc19fb8190
   React-logger: cffcc09e8aba8a3014be8d18da7f922802e9f19e
-  react-native-ni-sdk: 2ccd17b8f6c265493fcfea052414842caf80e0dc
+  react-native-ni-sdk: 100478e5b27484e74e3308f9d89d5f29e1325fa2
   React-perflogger: 082b4293f0b3914ff41da35a6c06ac4490fcbcc8
   React-RCTActionSheet: 83da3030deb5dea54b398129f56540a44e64d3ae
   React-RCTAnimation: bac3a4f4c0436554d9f7fbb1352a0cdcb1fb0f1c

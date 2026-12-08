@@ -1,7 +1,7 @@
 {
   "name": "@network-international/react-native-ngenius",
   "title": "React Native NGenius Sdk",
-  "version": "3.3.0-rc-non-production.1",
+  "version": "3.3.0-rc-non-production.2",
   "description": "Network Internation Payment SDK for React-Native",
   "main": "index.js",
   "types": "index.d.ts",

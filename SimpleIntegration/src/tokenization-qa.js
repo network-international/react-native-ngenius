@@ -261,8 +261,8 @@ export const previewTransport =
         ...(scenario === 'legacySession'
           ? PREVIEW_LEGACY_CONTEXT
           : PREVIEW_CONTEXT),
-        ...(scenario === 'cardFormUnmasked' ? { uiConfig: { showCardNumber: true } } : {}),
-        ...(scenario === 'cardFormMasked' ? { uiConfig: { showCardNumber: false } } : {}),
+        ...(scenario === 'cardFormUnmasked' ? { uiConfig: { ...PREVIEW_CONTEXT.uiConfig, showCardNumber: true } } : {}),
+        ...(scenario === 'cardFormMasked' ? { uiConfig: { ...PREVIEW_CONTEXT.uiConfig, showCardNumber: false } } : {}),
         ...(scenario === 'sessionNoTerms' ? { uiConfig: { showTermsAndConditions: false }, tokenUsageType: 'ONCE_OFF' } : {}),
         ...(scenario === 'noFinalScreen' ? { uiConfig: { showFinalScreen: false } } : {}),
         ...(scenario === 'showFinalScreen' ? { uiConfig: { ...PREVIEW_CONTEXT.uiConfig, showFinalScreen: true } } : {}),

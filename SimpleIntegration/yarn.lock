@@ -1059,9 +1059,9 @@
     "@jridgewell/resolve-uri" "3.1.0"
     "@jridgewell/sourcemap-codec" "1.4.14"
 
-"@network-international/react-native-ngenius@file:../artifacts/npm/network-international-react-native-ngenius-3.3.0-rc-non-production.1.tgz":
-  version "3.3.0-rc-non-production.1"
-  resolved "file:../artifacts/npm/network-international-react-native-ngenius-3.3.0-rc-non-production.1.tgz#6a0be05f2ffe93fc3f3df8969c39cbee8d2fa31c"
+"@network-international/react-native-ngenius@file:../artifacts/npm/network-international-react-native-ngenius-3.3.0-rc-non-production.2.tgz":
+  version "3.3.0-rc-non-production.2"
+  resolved "file:../artifacts/npm/network-international-react-native-ngenius-3.3.0-rc-non-production.2.tgz#d37039cc1bd7af0d14468e218baf129226539d37"
 
 "@react-native-async-storage/async-storage@^1.17.10":
   version "1.17.10"

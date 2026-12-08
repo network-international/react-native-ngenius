@@ -1,6 +1,12 @@
 # SDK rc_non_production release candidate
 
-The rehearsal uses `@network-international/react-native-ngenius@3.3.0-rc-non-production.1` as a packaged dependency. Download the versioned SDK tarball and checksum manifest from the [rc_non_production release](https://github.com/network-international/react-native-ngenius/releases/tag/v3.3.0-rc-non-production.1). The [RN Implementation Notes](https://networkinternational.atlassian.net/wiki/spaces/NING/pages/5451218947) cover the integration. The source tag is `v3.3.0-rc-non-production.1`. This is a non-production release candidate for integration testing and demonstrations. The GitHub release must be marked as a prerelease and titled `rc_non_production | 3.3.0-rc-non-production.1`. This does not change npm `latest`.
+The rehearsal uses `@network-international/react-native-ngenius@3.3.0-rc-non-production.2` as a packaged dependency. Download the versioned SDK tarball and checksum manifest from the [rc_non_production release](https://github.com/network-international/react-native-ngenius/releases/tag/v3.3.0-rc-non-production.2). The [RN Implementation Notes](https://networkinternational.atlassian.net/wiki/spaces/NING/pages/5451218947) cover the integration. The source tag is `v3.3.0-rc-non-production.2`. This is a non-production release candidate for integration testing and demonstrations. The GitHub release must be marked as a prerelease and titled `rc_non_production | 3.3.0-rc-non-production.2`. This does not change npm `latest`.
+
+## Download the merchant sample
+
+The GitHub prerelease includes `ngenius-tokenization-merchant-sample-3.3.0-rc-non-production.2.zip`. It contains the standalone React Native merchant app, the exact SDK tarball in `vendor/`, a dependency lockfile and a README with installation and build steps. It does not need a sibling checkout of the SDK source. Extract it, install its dependencies and use its verification/build commands.
+
+The same app is maintained in `SimpleIntegration` on `tokenization-integration`. The SDK is installed into its `node_modules` from the versioned package artifact; the merchant application does not compile JavaScript from a sibling SDK source directory.
 
 ## Prepare and install the same package
 
