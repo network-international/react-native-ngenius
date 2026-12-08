@@ -151,6 +151,7 @@ it('drives the offline session preview and closes after confirmed selection', as
   press('qa-open-tokenization');
   const screen = tree.root.findByType('NgeniusTokenization');
   expect(screen.props.sessionRef).toBe('preview-session');
+  expect(mcpConfigurationLoaderFor(screen.props.tokenizationClient)).toBeUndefined();
   const { transport } = sdk.createTokenizationClient.mock.calls.find(([options]) => options.transport)[0];
   await expect(transport({ method: 'POST' })).rejects.toThrow('Unsupported preview operation');
   const list = await transport({ method: 'GET' });
@@ -167,6 +168,22 @@ it('drives the offline session preview and closes after confirmed selection', as
   await expect(transport({ method: 'PUT' })).resolves.toEqual({ status: 204 });
   act(() => screen.props.onResult({ statusCode: 200, message: 'Payment method selected.', sessionID: 'preview-session' }));
   expect(tree.root.findAllByType('NgeniusTokenization')).toHaveLength(0);
+});
+
+it('attaches synthetic MCP quotes to the currency selection preview', async () => {
+  act(() => { tree = renderer.create(React.createElement(QA)); });
+  act(() => byId('qa-preview').onValueChange(true));
+  choosePreviewScenario('MCP currency selection · offline mock');
+  continueToMerchant();
+  press('qa-open-tokenization');
+  const { tokenizationClient } = tree.root.findByType('NgeniusTokenization').props;
+  const load = mcpConfigurationLoaderFor(tokenizationClient);
+  await act(async () => {
+    await expect(load()).resolves.toMatchObject({
+      enabled: true,
+      quotes: [{ currency: 'USD', expiresAt: expect.any(Number) }, { currency: 'EUR', expiresAt: expect.any(Number) }],
+    });
+  });
 });
 
 it('sets the two local appearance settings and preview branding', () => {

@@ -158,6 +158,95 @@ describe('offline MCP initialization', () => {
   });
 });
 
+describe('offline selection of an MCP currency', () => {
+  const configuration = (expiresAt = Date.now() + 60000) => ({
+    enabled: true,
+    quotes: [{ currency: 'USD', expiresAt }, { currency: 'EUR', expiresAt: expiresAt + 60000 }],
+  });
+  const selectCurrency = currency => act(() => screen().onSelectMcpCurrency(currency));
+
+  it('retains the currency when going back from native Card and keeps the request contract unchanged', async () => {
+    const back = deferred();
+    startNativeCardTokenization.mockReturnValue({ promise: back.promise, cancel: jest.fn() });
+    const client = registerMcpConfigurationLoader(defaultClient(), async () => configuration());
+    await open({ tokenizationClient: client });
+
+    selectCurrency('EUR');
+    await act(async () => { screen().onSelectMethod('CARD'); await flush(); });
+    expect(startNativeCardTokenization).toHaveBeenCalledTimes(1);
+    await act(async () => { back.resolve({ state: 'READY' }); await flush(); });
+    expect(screen().mcpSelection).toEqual({ status: 'selected', currency: 'EUR' });
+
+    await confirm();
+    expect(client.selectToken).toHaveBeenCalledWith({ outletRef: 'outlet', sessionRef: 'session-1', tokenRef: card.tokenRef });
+  });
+
+  it('retains the currency when Wallet capture is cancelled and leaves native wallet currency unchanged', async () => {
+    native.isGooglePaySupported.mockResolvedValueOnce(true);
+    captureGooglePayToken.mockRejectedValue({ status: 'Aborted' });
+    const client = registerMcpConfigurationLoader(defaultClient(), async () => configuration());
+    client.getSession.mockResolvedValue({ tokens: [card], amount: { currencyCode: 'AED', value: 2500 },
+      paymentMethods: { wallet: ['GOOGLE_PAY'] } });
+    await open({ tokenizationClient: client });
+
+    selectCurrency('EUR');
+    await act(async () => { screen().onSelectMethod('GOOGLE_PAY'); await flush(); });
+    expect(captureGooglePayToken).toHaveBeenCalledWith(expect.objectContaining({
+      amount: { currencyCode: 'AED', value: 0, formattedValue: '0.00' },
+    }), undefined);
+    expect(screen().mcpSelection).toEqual({ status: 'selected', currency: 'EUR' });
+    expect(client.addWallet).not.toHaveBeenCalled();
+    expect(client.selectToken).not.toHaveBeenCalled();
+  });
+
+  it('drops the previous selection and ignores stale actions and configuration after a session change', async () => {
+    const oldRefresh = deferred();
+    const load = jest.fn().mockResolvedValueOnce(configuration())
+      .mockReturnValueOnce(oldRefresh.promise).mockResolvedValue({ enabled: false });
+    const client = registerMcpConfigurationLoader(defaultClient(), load);
+    await open({ tokenizationClient: client });
+    selectCurrency('USD');
+    const oldSelectCurrency = screen().onSelectMcpCurrency;
+    await act(async () => { screen().onRetrySavedTokens(); await flush(); });
+    await update({ sessionRef: 'session-2' });
+    act(() => oldSelectCurrency('USD'));
+    await act(async () => { oldRefresh.resolve(configuration()); await flush(); });
+
+    expect(screen().savedTokens.mcp).toEqual({ status: 'disabled' });
+    expect(screen().mcpSelection).toEqual({ status: 'unselected' });
+    await confirm();
+    expect(client.selectToken).toHaveBeenCalledWith({ outletRef: 'outlet', sessionRef: 'session-2', tokenRef: card.tokenRef });
+  });
+
+  it('expires the chosen quote on deadline and permits a different live fixture quote', async () => {
+    const quoteConfiguration = configuration(Date.now() + 500);
+    const client = registerMcpConfigurationLoader(defaultClient(), async () => quoteConfiguration);
+    await open({ tokenizationClient: client });
+    selectCurrency('USD');
+    expect(screen().mcpSelection).toEqual({ status: 'selected', currency: 'USD' });
+
+    await advance(500);
+    expect(screen().mcpSelection).toEqual({ status: 'expired' });
+    selectCurrency('USD');
+    expect(screen().mcpSelection).toEqual({ status: 'expired' });
+    selectCurrency('EUR');
+    expect(screen().mcpSelection).toEqual({ status: 'selected', currency: 'EUR' });
+  });
+
+  it('does not silently carry a selection over to a replacement quote for the same currency', async () => {
+    const load = jest.fn().mockResolvedValueOnce(configuration(Date.now() + 15000))
+      .mockResolvedValue(configuration(Date.now() + 30000));
+    const client = registerMcpConfigurationLoader(defaultClient(), load);
+    await open({ tokenizationClient: client });
+    selectCurrency('USD');
+    await act(async () => { screen().onRetrySavedTokens(); await flush(); });
+    expect(screen().mcpSelection).toEqual({ status: 'mismatch' });
+
+    selectCurrency('USD');
+    expect(screen().mcpSelection).toEqual({ status: 'selected', currency: 'USD' });
+  });
+});
+
 it('selects the first eligible imported method on each new launch, without submitting it', async () => {
   const client = defaultClient();
   client.getSession.mockResolvedValue({ tokens: [

@@ -37,6 +37,7 @@ const { walletTokenizationOrder } = require('./walletTokenizationOrder');
 const { normalizeOrderDetails } = require('./orderDetails');
 const { acceptedCardSchemes } = require('./acceptedCardSchemes');
 const { mcpConfigurationLoaderFor, loadMcpConfiguration } = require('./mcpConfiguration');
+const { mcpSelectionFor, selectableMcpQuote } = require('./mcpSelection');
 const {
   runGooglePayTokenization,
   runWalletTokenization,
@@ -49,6 +50,7 @@ const {
 // Card capture stays native so PAN/CVV never cross the React Native bridge.
 const FLOW = 'TOKENIZATION';
 const LOADING_TOKENS = { loading: true, tokens: [], failed: false };
+const MAX_TIMER_DELAY = 2147483647;
 
 const NgeniusTokenization = ({
   visible = false,
@@ -82,6 +84,8 @@ const NgeniusTokenization = ({
   const backendSessionRef = useRef(null);
   const [refreshNonce, setRefreshNonce] = useState(0);
   const [selectedTokenRef, setSelectedTokenRef] = useState(null);
+  const [mcpChoice, setMcpChoice] = useState(null);
+  const [mcpClockTick, refreshMcpClock] = useState(0);
   const [selectionStatus, setSelectionStatus] = useState('idle');
   const [selectionError, setSelectionError] = useState(undefined);
   const [loadFailure, setLoadFailure] = useState(null);
@@ -173,6 +177,7 @@ const NgeniusTokenization = ({
         reportClosedJourney(backendSessionRef.current, selectionAttemptRef.current?.confirmed);
       }
       setSelectedTokenRef(null);
+      setMcpChoice(null);
       selectionAttemptRef.current = null;
       setSelectionStatus('idle');
       setSelectionError(undefined);
@@ -259,6 +264,7 @@ const NgeniusTokenization = ({
     setActionsDisabled(false);
     setSelectionClosed(false);
     setSelectedTokenRef(null);
+    setMcpChoice(null);
     setSelectionStatus('idle');
     setSelectionError(undefined);
   }, [outletRef, tokenizationSessionRef, visible, order, reportSelectionComplete]);
@@ -396,6 +402,19 @@ const NgeniusTokenization = ({
   const isSameSession = previousSessionRef.current.outletRef === outletRef &&
     previousSessionRef.current.sessionRef === tokenizationSessionRef;
   const visibleTokens = isSameSession ? savedTokens : LOADING_TOKENS;
+  const activeMcpChoice = isSameSession && mcpChoice?.generation === renderedGeneration ? mcpChoice : null;
+  const now = Date.now();
+  const mcpSelection = mcpSelectionFor(visibleTokens.mcp, activeMcpChoice?.quote, now);
+  const nextMcpExpiry = visibleTokens.mcp?.quotes?.reduce((next, quote) =>
+    quote.expiresAt > now && quote.expiresAt < next ? quote.expiresAt : next, Infinity);
+  useEffect(() => {
+    if (!visible || selectionClosed || !Number.isFinite(nextMcpExpiry)) return undefined;
+    const delay = Math.max(0, nextMcpExpiry - Date.now());
+    const timer = setTimeout(() => {
+      refreshMcpClock(tick => tick + 1);
+    }, Math.min(delay, MAX_TIMER_DELAY));
+    return () => clearTimeout(timer);
+  }, [mcpClockTick, nextMcpExpiry, selectionClosed, visible]);
   const { loading, failed, amount, orderSummary } = visibleTokens;
   const presentationOrder = useMemo(() => loading || failed
     ? null
@@ -725,6 +744,12 @@ const NgeniusTokenization = ({
     [VERIFICATION_STATES.READY, VERIFICATION_STATES.FAILED].includes(current.status);
   const canSelect = current =>
     isCurrentJourney() && canInteract(current) && !current.savedTokens.failed;
+  const onSelectMcpCurrency = currency => {
+    const current = selectionUiRef.current;
+    if (!canSelect(current)) return;
+    const quote = selectableMcpQuote(current.savedTokens.mcp, currency);
+    if (quote) setMcpChoice({ generation: renderedGeneration, quote });
+  };
   const onSelectToken = tokenRef => {
     const current = selectionUiRef.current;
     if (!canSelect(current) || !savedPaymentMethodSelection(current.savedTokens.tokens, tokenRef)) return;
@@ -786,6 +811,8 @@ const NgeniusTokenization = ({
           orderSummary={presentationOrder}
           consent={consent}
           savedTokens={displayTokens}
+          mcpSelection={mcpSelection}
+          onSelectMcpCurrency={onSelectMcpCurrency}
           selectedTokenRef={selectedTokenRef}
           onSelectToken={onSelectToken}
           onConfirmSavedToken={confirmSavedToken}
