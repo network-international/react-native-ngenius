@@ -13,16 +13,45 @@ jest.mock('@network-international/react-native-ngenius', () => ({
 }), { virtual: true });
 jest.mock('@network-international/react-native-ngenius/src/tokenization/cardContext',
   () => require('../cardContext'), { virtual: true });
+jest.mock('@network-international/react-native-ngenius/src/tokenization/mcpConfiguration',
+  () => require('../mcpConfiguration'), { virtual: true });
 const React = require('react');
 const renderer = require('react-test-renderer');
 const { act } = renderer;
 const { Alert } = require('react-native');
 const sdk = require('@network-international/react-native-ngenius');
 const { default: QA, previewTransport } = require('../../../SimpleIntegration/src/tokenization-qa');
+const { mcpConfigurationLoaderFor, loadMcpConfiguration } = require('../mcpConfiguration');
 let tree;
 const byId = testID => tree.root.findByProps({ testID }).props;
 const press = testID => act(() => byId(testID).onPress());
 const continueToMerchant = () => press('qa-continue');
+const choosePreviewScenario = label => {
+  for (let index = 0; index < 32; index++) {
+    if (JSON.stringify(tree.toJSON()).includes(label)) return;
+    press('qa-preview-scenario');
+  }
+  throw new Error(`Preview scenario not found: ${label}`);
+};
+
+it.each([
+  ['MCP initialization · enabled', 'available', 'MCP fixture loaded · USD and EUR'],
+  ['MCP initialization · disabled', 'disabled', 'MCP fixture disabled · no currencies'],
+  ['MCP initialization · unavailable', 'unavailable', 'MCP fixture unavailable'],
+])('shows the outcome of offline MCP initialization case %s', async (scenarioLabel, status, summary) => {
+  act(() => { tree = renderer.create(React.createElement(QA)); });
+  act(() => byId('qa-preview').onValueChange(true));
+  choosePreviewScenario(scenarioLabel);
+  continueToMerchant();
+  press('qa-open-tokenization');
+  const checkout = tree.root.findByType('NgeniusTokenization').props;
+  expect(JSON.stringify(tree.toJSON())).not.toContain(summary);
+  await act(async () => {
+    const loadFixture = mcpConfigurationLoaderFor(checkout.tokenizationClient);
+    await expect(loadMcpConfiguration(loadFixture, checkout)).resolves.toMatchObject({ status });
+  });
+  expect(JSON.stringify(tree.toJSON())).toContain(summary);
+});
 
 it('previews a saved wallet and rejects selection for a different checkout', async () => {
   const transport = previewTransport('savedWallet');

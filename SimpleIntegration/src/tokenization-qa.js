@@ -18,8 +18,9 @@ import {
   NgeniusTokenization,
   createTokenizationClient,
 } from '@network-international/react-native-ngenius';
-// The offline-only native fixture uses the installed package's context registry.
+// Offline fixtures use the installed SDK package's internal registries.
 const { registerCardContext } = require('@network-international/react-native-ngenius/src/tokenization/cardContext');
+const { registerMcpConfigurationLoader } = require('@network-international/react-native-ngenius/src/tokenization/mcpConfiguration');
 
 const PREVIEW_SESSION_REF = 'preview-session';
 const PREVIEW_BASE = 'https://offline-preview.invalid';
@@ -66,6 +67,9 @@ const PREVIEW_SCENARIOS = [
   { id: 'savedWallet', label: 'Saved card and wallet · offline' },
   { id: 'noMethods', label: 'No eligible methods · offline' },
   { id: 'slowSelection', label: 'Slow selection · offline mock' },
+  { id: 'mcpInitOn', label: 'MCP initialization · enabled', mcp: 'enabled' },
+  { id: 'mcpInitOff', label: 'MCP initialization · disabled', mcp: 'disabled' },
+  { id: 'mcpInitError', label: 'MCP initialization · unavailable', mcp: 'unavailable' },
   { id: 'new', label: 'New shopper · mock Card success' },
   { id: 'declined', label: 'Card verification failed' },
   { id: 'expired', label: 'Session expires when you tap Pay' },
@@ -387,6 +391,7 @@ export default function TokenizationQA() {
   const [fullscreen, setFullscreen] = useState(true);
   const [backdropBlur, setBackdropBlur] = useState(true);
   const [result, setResult] = useState(null);
+  const [mcpPreviewResult, setMcpPreviewResult] = useState(null);
   const [appearanceOpen, setAppearanceOpen] = useState(false);
   const [walletOptionsOpen, setWalletOptionsOpen] = useState(false);
   const [walletConfig, setWalletConfig] = useState('');
@@ -435,13 +440,28 @@ export default function TokenizationQA() {
       getAccessToken: async () => 'offline-preview-only',
       transport: previewTransport(scenario.id),
     });
+    if (scenario.mcp) {
+      registerMcpConfigurationLoader(fixture, async () => {
+        if (scenario.mcp === 'enabled') {
+          const quotes = ['USD', 'EUR'].map(currency => ({ currency, expiresAt: Date.now() + 120000 }));
+          setMcpPreviewResult('MCP fixture loaded · USD and EUR');
+          return { enabled: true, quotes };
+        }
+        if (scenario.mcp === 'disabled') {
+          setMcpPreviewResult('MCP fixture disabled · no currencies');
+          return { enabled: false };
+        }
+        setMcpPreviewResult('MCP fixture unavailable');
+        throw new Error('Offline MCP fixture unavailable');
+      });
+    }
     return registerCardContext(fixture, {
       prepareRequest: async () => ({
         url: `${PREVIEW_BASE}${PREVIEW_PATH}/cards`,
         accessToken: 'offline-preview-only',
       }),
     });
-  }, [scenario.id]);
+  }, [scenario]);
   const continueToMerchant = () => {
     const baseUrl = baseUrlDraft.trim().replace(/\/+$/, '');
     if (!preview && !/^https?:\/\/[^/?#@\s]+(?:\/[^?#\s]*)?$/.test(baseUrl)) {
@@ -469,6 +489,7 @@ export default function TokenizationQA() {
     setConfig(parsed);
     setPrepared(true);
     setResult(null);
+    setMcpPreviewResult(null);
     setPage('merchant');
   };
   const open = () => {
@@ -488,6 +509,7 @@ export default function TokenizationQA() {
     setDraft('');
     setSessionDraft('');
     setResult(null);
+    setMcpPreviewResult(null);
     setVisible(true);
   };
   const close = () => {
@@ -737,6 +759,11 @@ export default function TokenizationQA() {
                   : 'Live test environment'}
               </Text>
             </View>
+            {preview && scenario.mcp && mcpPreviewResult ? (
+              <Text testID="qa-mcp-fixture-result" accessibilityLiveRegion="polite" style={QA_STYLES.helper}>
+                {mcpPreviewResult}
+              </Text>
+            ) : null}
           </View>
           <View style={QA_STYLES.merchant}>
             <View style={QA_STYLES.merchantMain}>

@@ -34,6 +34,7 @@ const native = require('../../nativePayments');
 const { captureApplePayToken, captureGooglePayToken, isApplePayTokenizationSupported } = require('../nativeWallets');
 const { UsageType } = require('../usageType');
 const { createTokenizationClient } = require('../api/TokenizationClient');
+const { registerMcpConfigurationLoader } = require('../mcpConfiguration');
 const card = {
   tokenRef: '8a880dc0-d2d2-4067-bcb1-b08d1690b26e', type: 'CARD', status: 'VERIFIED',
   cardDetails: { scheme: 'VISA', last4: '1234', expiry: '2030-12' },
@@ -95,6 +96,66 @@ afterEach(() => {
   mockScreenLayout = undefined;
   jest.clearAllTimers();
   jest.useRealTimers();
+});
+
+describe('offline MCP initialization', () => {
+  const quotes = [{ currency: 'USD', expiresAt: 2000000000000 }, { currency: 'EUR', expiresAt: 2000000000000 }];
+
+  it.each([
+    ['disabled', { enabled: false }, { status: 'disabled' }],
+    ['available', { enabled: true, quotes }, { status: 'available', quotes }],
+    ['empty', { enabled: true, quotes: [] }, { status: 'empty' }],
+    ['invalid', { enabled: true, quotes: [{ currency: 'usd' }] }, { status: 'unavailable' }],
+  ])('loads a %s configuration for the same checkout session', async (_label, configuration, expected) => {
+    const client = defaultClient();
+    const load = jest.fn().mockResolvedValue(configuration);
+    await open({ tokenizationClient: registerMcpConfigurationLoader(client, load) });
+
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(load).toHaveBeenCalledWith(expect.objectContaining({ outletRef: 'outlet', sessionRef: 'session-1' }));
+    expect(screen().savedTokens).toMatchObject({ loading: false, tokens: [card, other], mcp: expected });
+    expect(props.onResult).not.toHaveBeenCalled();
+  });
+
+  it('keeps regular checkout available when loading fails or times out', async () => {
+    const client = defaultClient();
+    const load = jest.fn().mockRejectedValueOnce(new Error('Offline fixture failure')).mockReturnValue(new Promise(() => {}));
+    await open({ tokenizationClient: registerMcpConfigurationLoader(client, load) });
+    expect(screen().savedTokens.mcp).toEqual({ status: 'unavailable' });
+
+    await update({ sessionRef: 'session-2' });
+    expect(screen().savedTokens.loading).toBe(true);
+    await advance(30000);
+    expect(screen().savedTokens).toMatchObject({ loading: false, tokens: [card, other], mcp: { status: 'unavailable' } });
+    expect(props.onResult).not.toHaveBeenCalled();
+  });
+
+  it.each(['isMcpEnabled', 'isMcpSelected'])('keeps ordinary checkout without a loader when %s enables merchant MCP', async field => {
+    const client = defaultClient();
+    client.getSession.mockResolvedValue({ tokens: [card], [field]: true });
+    await open({ tokenizationClient: client });
+
+    expect(screen().savedTokens.mcp).toBeUndefined();
+    expect(screen().savedTokens.sessionParams.mcpEnabled).toBe(true);
+    expect(client.getSession).toHaveBeenCalledWith({ outletRef: 'outlet', sessionRef: 'session-1' });
+    await confirm();
+    expect(client.selectToken).toHaveBeenCalledWith({ outletRef: 'outlet', sessionRef: 'session-1', tokenRef: card.tokenRef });
+  });
+
+  it('ignores a configuration response after a different checkout session is loaded', async () => {
+    const first = deferred();
+    const client = defaultClient();
+    const load = jest.fn().mockReturnValueOnce(first.promise).mockResolvedValue({ enabled: false });
+    await open({ tokenizationClient: registerMcpConfigurationLoader(client, load) });
+    expect(screen().savedTokens.loading).toBe(true);
+
+    await update({ sessionRef: 'session-2' });
+    expect(screen().savedTokens.mcp).toEqual({ status: 'disabled' });
+    await act(async () => { first.resolve({ enabled: true, quotes }); await flush(); });
+
+    expect(screen().savedTokens.mcp).toEqual({ status: 'disabled' });
+    expect(props.onResult).not.toHaveBeenCalled();
+  });
 });
 
 it('selects the first eligible imported method on each new launch, without submitting it', async () => {
