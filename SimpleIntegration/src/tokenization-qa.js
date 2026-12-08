@@ -64,6 +64,8 @@ const PREVIEW_BRANDS = [
 ];
 const PREVIEW_SCENARIOS = [
   { id: 'saved', label: 'Saved cards' },
+  { id: 'savedWallet', label: 'Saved card and wallet · offline' },
+  { id: 'noMethods', label: 'No eligible methods · offline' },
   { id: 'slowSelection', label: 'Slow selection · offline mock' },
   { id: 'mcpInitOn', label: 'MCP initialization · enabled', mcp: 'enabled' },
   { id: 'mcpInitOff', label: 'MCP initialization · disabled', mcp: 'disabled' },
@@ -86,6 +88,7 @@ const NATIVE_CARD_PREVIEW_SCENARIOS = ['cardForm', 'cardFormUnmasked', 'cardForm
 const EMPTY_PREVIEW_SCENARIOS = [
   'new',
   'declined',
+  'noMethods',
   ...NATIVE_CARD_PREVIEW_SCENARIOS,
 ];
 const previewCard = (tokenRef, scheme, last4, expiry, status = 'VERIFIED') => ({
@@ -97,6 +100,14 @@ const previewCard = (tokenRef, scheme, last4, expiry, status = 'VERIFIED') => ({
 const PREVIEW_SAVED = [
   previewCard('preview-card', 'VISA', '4242', '2030-12'),
   previewCard('preview-no-expiry', 'MASTERCARD', '4444'),
+];
+const PREVIEW_SAVED_WITH_WALLET = [
+  PREVIEW_SAVED[0],
+  {
+    ...previewCard('preview-wallet', 'MASTERCARD', '4444', '2031-07'),
+    type: 'WALLET',
+    walletType: 'APPLE_PAY',
+  },
 ];
 const PREVIEW_FAILED = previewCard(
   'preview-declined',
@@ -213,11 +224,17 @@ const PREVIEW_LEGACY_CONTEXT = {
 
 export const previewTransport =
   scenario =>
-  async ({ method }) => {
+  async ({ method, url, body }) => {
     if (method === 'PUT') {
       // Demo-only latency: make selection progress observable without delaying live requests.
       if (scenario === 'slowSelection') {
         await new Promise(resolve => setTimeout(resolve, 2000));
+      }
+      if (scenario === 'savedWallet' && (
+        url !== `${PREVIEW_BASE}${PREVIEW_PATH}/selected-payment-data` ||
+        !PREVIEW_SAVED_WITH_WALLET.some(token => token.tokenRef === body?.tokenRef)
+      )) {
+        return { status: 400 };
       }
       return { status: scenario === 'expired' ? 401 : 204 };
     }
@@ -233,11 +250,13 @@ export const previewTransport =
     if (scenario === 'loading') {
       await new Promise(resolve => setTimeout(resolve, 1500));
     }
+    const tokens = scenario === 'savedWallet'
+      ? PREVIEW_SAVED_WITH_WALLET
+      : EMPTY_PREVIEW_SCENARIOS.includes(scenario) ? [] : PREVIEW_SAVED;
     return {
       status: 200,
       text: JSON.stringify({
-        [scenario === 'legacySession' ? 'tokens' : 'advisedTokens']:
-          (EMPTY_PREVIEW_SCENARIOS.includes(scenario) || NATIVE_CARD_PREVIEW_SCENARIOS.includes(scenario)) ? [] : PREVIEW_SAVED,
+        [scenario === 'legacySession' ? 'tokens' : 'advisedTokens']: tokens,
         ...(scenario === 'legacySession'
           ? PREVIEW_LEGACY_CONTEXT
           : PREVIEW_CONTEXT),
@@ -246,6 +265,7 @@ export const previewTransport =
         ...(scenario === 'sessionNoTerms' ? { uiConfig: { showTermsAndConditions: false }, tokenUsageType: 'ONCE_OFF' } : {}),
         ...(scenario === 'noFinalScreen' ? { uiConfig: { showFinalScreen: false } } : {}),
         ...(scenario === 'showFinalScreen' ? { uiConfig: { ...PREVIEW_CONTEXT.uiConfig, showFinalScreen: true } } : {}),
+        ...(scenario === 'noMethods' ? { paymentMethods: { card: [], wallet: [] } } : {}),
         tncUrl: 'https://example.com/preview-terms',
       }),
     };
