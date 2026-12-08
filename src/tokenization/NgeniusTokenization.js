@@ -385,17 +385,6 @@ const NgeniusTokenization = ({
     return () => clearTimeout(timer);
   }, [hideForNative]);
 
-  const handleDismiss = useCallback((reason = 'cancel') => {
-    if (selectionAttemptRef.current) return;
-    if (sessionRef.current.emitCancel()) {
-      const journey = backendSessionRef.current;
-      setSelectionClosed(true);
-      setTnc({ loaded: false, url: undefined });
-      reportResult(paymentCancellation(journey?.client ? journey.sessionRef : undefined, reason), true);
-      onCancelRef.current?.();
-    }
-  }, [reportResult]);
-
   const restoreRnModal = useCallback(() => {
     nativeGateRef.current = null;
     setHideForNative(false);
@@ -442,6 +431,17 @@ const NgeniusTokenization = ({
       journey?.generation === renderedGeneration &&
       sessionRef.current.isCurrent(renderedGeneration);
   }, [outletRef, renderedGeneration, tokenizationSessionRef]);
+
+  const handleDismiss = useCallback((reason = 'cancel') => {
+    if (!isCurrentJourney() || selectionAttemptRef.current) return;
+    if (sessionRef.current.emitCancel()) {
+      const journey = backendSessionRef.current;
+      setSelectionClosed(true);
+      setTnc({ loaded: false, url: undefined });
+      reportResult(paymentCancellation(journey?.client ? journey.sessionRef : undefined, reason), true);
+      onCancelRef.current?.();
+    }
+  }, [isCurrentJourney, reportResult]);
 
   const handleActionFailure = useCallback(({ stage, error, legacyResult, method }) => {
     const failure = paymentFailure({ stage, error, sessionID: tokenizationSessionRef });
