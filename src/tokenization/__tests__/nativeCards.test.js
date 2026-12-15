@@ -111,6 +111,25 @@ describe('empty Add Card response', () => {
     expect(getSession).toHaveBeenCalledWith(action);
   });
 
+  it('adds the selectedToken the backend returns for the card just added', async () => {
+    const saved = { ...verifiedCard, tokenRef: '01a27902-8b70-7035-8aad-b3c4111df2be' };
+    const getSession = jest.fn().mockResolvedValue({ tokens: [verifiedCard], selectedToken: saved });
+    const attempt = create({ client: sessionClient(getSession) });
+    await ready(id);
+    result('Response', {});
+    const { updatedTokenList } = await attempt.promise;
+    expect(updatedTokenList.tokens).toEqual([saved, verifiedCard]);
+    expect(updatedTokenList.selectedTokenRef).toBe(saved.tokenRef);
+  });
+
+  it('does not duplicate a selectedToken that is already listed', async () => {
+    const getSession = jest.fn().mockResolvedValue({ tokens: [verifiedCard], selectedToken: verifiedCard });
+    const attempt = create({ client: sessionClient(getSession) });
+    await ready(id);
+    result('Response', {});
+    expect((await attempt.promise).updatedTokenList.tokens).toEqual([verifiedCard]);
+  });
+
   it.each([
     [{ code: 'REQUEST_TIMEOUT' }, 'REQUEST_TIMEOUT'],
     [{ code: 'NETWORK_ERROR' }, 'NETWORK_ERROR'],

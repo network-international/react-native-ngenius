@@ -333,6 +333,24 @@ it('selects only the newly verified Card in the same session and closes after co
   noTokenizationOrPayment();
 });
 
+it('confirms the selectedToken reported after Add Card when that Card is already listed', async () => {
+  const creation = deferred();
+  startNativeCardTokenization.mockReturnValue({ promise: creation.promise, cancel: jest.fn() });
+  const client = defaultClient();
+  client.getSession.mockResolvedValue({ tokens: [card, other] });
+  client.selectToken.mockResolvedValue({ status: 'SELECTED' });
+  await open({ tokenizationClient: client });
+  await act(async () => { screen().onSelectMethod('CARD'); await flush(); });
+  await act(async () => {
+    creation.resolve({ state: 'SUCCESS', updatedTokenList: { tokens: [card, other], selectedTokenRef: other.tokenRef } });
+    await flush();
+  });
+  expect(client.selectToken).toHaveBeenCalledTimes(1);
+  expect(client.selectToken).toHaveBeenCalledWith({
+    outletRef: 'outlet', sessionRef: 'session-1', tokenRef: other.tokenRef,
+  });
+});
+
 it('falls back to the first eligible method if refresh removes the manual choice, and clears an empty list', async () => {
   const client = defaultClient();
   client.getSession.mockResolvedValueOnce({ tokens: [card, other] })

@@ -162,3 +162,21 @@ describe('confirmed consent acceptance timestamp lifecycle', () => {
     expect(session.setAccepted(true)).toBe(false);
   });
 });
+
+describe('selectedToken after Add Card', () => {
+  const { parseTokenizationSession } = require('../api/models');
+  const selectedToken = {
+    tokenRef: '01a27902-8b70-7035-8aad-b3c4111df2be', type: 'CARD', status: 'VERIFIED', usageType: 'ONCE_OFF',
+    cardDetails: { scheme: 'VISA', last4: '1112', expiry: '2043-05', cardholderName: 'Mr Test' },
+  };
+  it('keeps a verified selectedToken beside an empty advisedTokens list', () => {
+    const session = parseTokenizationSession({ status: 'OPEN', advisedTokens: [], selectedToken });
+    expect(session.tokens).toEqual([]);
+    expect(session.selectedToken).toMatchObject({ tokenRef: selectedToken.tokenRef, type: 'CARD', status: 'VERIFIED' });
+    expect(session.selectedToken.cardDetails).toMatchObject({ scheme: 'VISA', last4: '1112', expiry: '2043-05' });
+  });
+  it('ignores a malformed selectedToken', () => {
+    expect(parseTokenizationSession({ advisedTokens: [], selectedToken: { tokenRef: 5 } }))
+      .not.toHaveProperty('selectedToken');
+  });
+});
