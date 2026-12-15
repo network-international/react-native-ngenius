@@ -267,7 +267,9 @@ const copyOrderContext = (source, session) => {
 };
 
 const parseTokenizationSession = value => {
-  const session = parseSavedTokensResponse(value);
+  // A closed session after Add Card can report only selectedToken, with no token list.
+  const noList = value && typeof value === 'object' && responseTokens(value) === undefined && value.selectedToken != null;
+  const session = parseSavedTokensResponse(noList ? { ...value, advisedTokens: [] } : value);
   // After Add Card (empty 201), Get Session returns the new method as selectedToken and
   // leaves advisedTokens untouched. Keep it so the SDK can find the added method.
   if (value.selectedToken != null) {

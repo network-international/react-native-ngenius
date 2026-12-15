@@ -175,6 +175,14 @@ describe('selectedToken after Add Card', () => {
     expect(session.selectedToken).toMatchObject({ tokenRef: selectedToken.tokenRef, type: 'CARD', status: 'VERIFIED' });
     expect(session.selectedToken.cardDetails).toMatchObject({ scheme: 'VISA', last4: '1112', expiry: '2043-05' });
   });
+  it('accepts a closed session that reports only selectedToken and no token list', () => {
+    const session = parseTokenizationSession({ status: 'CLOSED', selectedToken });
+    expect(session.tokens).toEqual([]);
+    expect(session.selectedToken).toMatchObject({ tokenRef: selectedToken.tokenRef });
+  });
+  it('still rejects a response with neither a token list nor selectedToken', () => {
+    expect(() => parseTokenizationSession({ status: 'OPEN' })).toThrow('Saved tokens response is invalid');
+  });
   it('ignores a malformed selectedToken', () => {
     expect(parseTokenizationSession({ advisedTokens: [], selectedToken: { tokenRef: 5 } }))
       .not.toHaveProperty('selectedToken');
