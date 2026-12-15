@@ -20,9 +20,11 @@ final class TokenizationCardResponse {
     // Add Card returns the updated session list as advisedTokens. Parse directly from the
     // response stream and only pass allowlisted values to the React Native bridge, as
     // `tokens`. The earlier `tokens` field is read only when advisedTokens is absent.
+    // An empty body carries no list and returns an empty map; JS reloads it from the session.
     static Map<String, Object> read(InputStream input) {
-        JsonObject source = JsonParser.parseReader(new InputStreamReader(input, StandardCharsets.UTF_8))
-            .getAsJsonObject();
+        JsonElement root = JsonParser.parseReader(new InputStreamReader(input, StandardCharsets.UTF_8));
+        if (root.isJsonNull()) return new HashMap<>();
+        JsonObject source = root.getAsJsonObject();
         JsonElement tokens = source.has("advisedTokens") ? source.get("advisedTokens") : source.get("tokens");
         if (tokens == null || !tokens.isJsonArray()) {
             throw new JsonParseException("Add Card response requires a token list");
