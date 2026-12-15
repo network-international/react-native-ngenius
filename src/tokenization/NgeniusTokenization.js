@@ -485,7 +485,7 @@ const NgeniusTokenization = ({
     }
   }, [language, reportResult, restoreRnModal, tokenizationSessionRef]);
 
-  const persistSelection = useCallback(async tokenRef => {
+  const persistSelection = useCallback(async (tokenRef, { alreadySelected = false } = {}) => {
     if (!isCurrentJourney() || selectionAttemptRef.current) return;
     const client = backendSessionRef.current?.client;
     const attempt = {};
@@ -495,9 +495,11 @@ const NgeniusTokenization = ({
     setSelectionError(undefined);
     const isCurrent = () => selectionAttemptRef.current === attempt && isCurrentJourney();
     try {
-      if (typeof client?.selectToken !== 'function') throw new Error('Selection is unavailable');
-      const response = await client.selectToken({ outletRef, sessionRef: tokenizationSessionRef, tokenRef });
-      if (response?.status !== 'SELECTED') throw new Error('Selection was not confirmed');
+      if (!alreadySelected) {
+        if (typeof client?.selectToken !== 'function') throw new Error('Selection is unavailable');
+        const response = await client.selectToken({ outletRef, sessionRef: tokenizationSessionRef, tokenRef });
+        if (response?.status !== 'SELECTED') throw new Error('Selection was not confirmed');
+      }
     } catch (error) {
       if (isCurrent()) handleActionFailure({ stage: 'select', error });
       return;
@@ -556,7 +558,8 @@ const NgeniusTokenization = ({
       if (tokenRef) {
         // The native Pay action already chose this new method. Persist the choice
         // before returning control to the merchant, and never select a prior card.
-        return persistSelection(tokenRef);
+        // Get Session's selectedToken is already selected on the backend.
+        return persistSelection(tokenRef, { alreadySelected: tokenRef === selectedTokenRef });
       }
     }
     const failure = error || result;
