@@ -268,6 +268,15 @@ const copyOrderContext = (source, session) => {
 
 const parseTokenizationSession = value => {
   const session = parseSavedTokensResponse(value);
+  // After Add Card (empty 201), Get Session returns the new method as selectedToken and
+  // leaves advisedTokens untouched. Keep it so the SDK can find the added method.
+  if (value.selectedToken != null) {
+    try {
+      session.selectedToken = parseSavedCardResponse(value.selectedToken);
+    } catch {
+      /* A malformed selectedToken is ignored; the list stays authoritative. */
+    }
+  }
   if (hasSessionParams(value)) {
     session.sessionParams = resolveSessionParams(value);
     session.mcpEnabled = session.sessionParams.mcpEnabled;

@@ -545,9 +545,14 @@ const NgeniusTokenization = ({
       setTnc(current => ({ loaded: true, url: tncUrl ?? current.url }));
       setSavedTokens(current => ({ ...current, loading: false, tokens, page, failed: false }));
       setSelectedTokenRef(current => savedPaymentMethodSelection(tokens, current) ? current : null);
+      // An empty Add Card response is followed by Get Session, whose selectedToken is the
+      // method just added. It may already be listed (an existing card was added again).
+      const { selectedTokenRef } = updatedTokenList;
+      const selectedAdded = method === 'CARD' && selectedTokenRef &&
+        tokens.find(token => token?.tokenRef === selectedTokenRef)?.type === 'CARD' ? selectedTokenRef : null;
       const tokenRef = newVerifiedTokenRef(previous.tokens, tokens, method, {
         previousPage: previous.page, updatedPage: page,
-      });
+      }) || (selectedAdded && savedPaymentMethodSelection(tokens, selectedAdded) ? selectedAdded : null);
       if (tokenRef) {
         // The native Pay action already chose this new method. Persist the choice
         // before returning control to the merchant, and never select a prior card.
