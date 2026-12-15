@@ -501,6 +501,7 @@ const NgeniusTokenization = ({
         if (response?.status !== 'SELECTED') throw new Error('Selection was not confirmed');
       }
     } catch (error) {
+      console.info('[TOKENIZATION_SELECT]', { code: error?.code, httpStatus: httpStatusOf(error), alreadySelected });
       if (isCurrent()) handleActionFailure({ stage: 'select', error });
       return;
     }
@@ -555,6 +556,9 @@ const NgeniusTokenization = ({
       const tokenRef = newVerifiedTokenRef(previous.tokens, tokens, method, {
         previousPage: previous.page, updatedPage: page,
       }) || (selectedAdded && savedPaymentMethodSelection(tokens, selectedAdded) ? selectedAdded : null);
+      console.info('[TOKENIZATION_ADD]', {
+        method, listedTokens: tokens.length, hasSelectedToken: Boolean(selectedTokenRef), matchedNewToken: Boolean(tokenRef),
+      });
       if (tokenRef) {
         // The native Pay action already chose this new method. Persist the choice
         // before returning control to the merchant, and never select a prior card.
