@@ -717,9 +717,14 @@ static NSURL *NICardTermsURL(id value) {
     self.task = [self.session dataTaskWithRequest:request completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
         NSDictionary *safe = nil;
         NSInteger status = [response isKindOfClass:NSHTTPURLResponse.class] ? ((NSHTTPURLResponse *)response).statusCode : 0;
-        if (!error && status >= 200 && status < 300 && data.length > 0) {
-            id body = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
-            if ([body isKindOfClass:NSDictionary.class]) safe = [self safeResponse:body];
+        if (!error && status >= 200 && status < 300) {
+            // An empty body carries no list; JS reloads it from the session.
+            if (data.length == 0) {
+                safe = @{};
+            } else {
+                id body = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+                if ([body isKindOfClass:NSDictionary.class]) safe = [self safeResponse:body];
+            }
         }
         NSDictionary *failure = nil;
         BOOL timedOut = [error.domain isEqualToString:NSURLErrorDomain] && error.code == NSURLErrorTimedOut;

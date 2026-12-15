@@ -42,6 +42,22 @@ export const startNativeCardTokenization = ({
       settle(outcome);
     }
   };
+  const refreshTokenList = async () => {
+    try {
+      if (typeof client?.getSession !== 'function') throw new Error('Session is unavailable');
+      const { tokens, page, tncUrl } = await client.getSession({ outletRef, sessionRef });
+      if (!Array.isArray(tokens)) throw new Error('Session token list is unavailable');
+      return {
+        state: VERIFICATION_STATES.SUCCESS,
+        updatedTokenList: { tokens, ...(page ? { page } : {}), ...(tncUrl ? { tncUrl } : {}) },
+      };
+    } catch (error) {
+      const code = ['ACCESS_TOKEN_UNAVAILABLE', 'NETWORK_ERROR', 'REQUEST_TIMEOUT'].includes(error?.code)
+        ? error.code
+        : 'TOKEN_LIST_UNAVAILABLE';
+      return failure(code, undefined, httpStatusOf(error));
+    }
+  };
   const cancel = () => {
     if (terminal) return;
     try {
@@ -130,6 +146,11 @@ export const startNativeCardTokenization = ({
             ? 'REQUEST_TIMEOUT'
             : response?.code === 'NETWORK_ERROR' ? 'NETWORK_ERROR' : 'NATIVE_CARD_REQUEST_FAILED';
           finish(preparationFailure || failure(code, undefined, httpStatus));
+          return;
+        }
+        if (!response || Object.keys(response).length === 0) {
+          // Native reports an empty 2xx Add Card body as {}; the session holds the updated list.
+          refreshTokenList().then(finish);
           return;
         }
         try {
