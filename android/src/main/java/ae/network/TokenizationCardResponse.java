@@ -3,8 +3,8 @@ package ae.network;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
-import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
+import com.google.gson.JsonSyntaxException;
 
 import java.io.InputStream;
 import java.io.InputStreamReader;
@@ -20,18 +20,23 @@ final class TokenizationCardResponse {
     // Add Card returns the updated session list as advisedTokens. Parse directly from the
     // response stream and only pass allowlisted values to the React Native bridge, as
     // `tokens`. The earlier `tokens` field is read only when advisedTokens is absent.
-    // An empty body carries no list and returns an empty map; JS reloads it from the session.
+    // A 2xx means the card was added. A body without a valid list returns an empty map and JS
+    // reloads the list from the session. I/O failures, including read timeouts, still throw.
     static Map<String, Object> read(InputStream input) {
-        JsonElement root = JsonParser.parseReader(new InputStreamReader(input, StandardCharsets.UTF_8));
-        if (root.isJsonNull()) return new HashMap<>();
+        JsonElement root;
+        try {
+            root = JsonParser.parseReader(new InputStreamReader(input, StandardCharsets.UTF_8));
+        } catch (JsonSyntaxException ignored) {
+            return new HashMap<>();
+        }
+        if (!root.isJsonObject()) return new HashMap<>();
         JsonObject source = root.getAsJsonObject();
         JsonElement tokens = source.has("advisedTokens") ? source.get("advisedTokens") : source.get("tokens");
-        if (tokens == null || !tokens.isJsonArray()) {
-            throw new JsonParseException("Add Card response requires a token list");
-        }
+        if (tokens == null || !tokens.isJsonArray()) return new HashMap<>();
         JsonArray sourceTokens = tokens.getAsJsonArray();
         List<Map<String, Object>> safeTokens = new ArrayList<>(sourceTokens.size());
         for (JsonElement token : sourceTokens) {
+            if (!token.isJsonObject()) return new HashMap<>();
             safeTokens.add(safeToken(token.getAsJsonObject()));
         }
 

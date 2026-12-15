@@ -2,7 +2,6 @@ package ae.network;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
-import com.google.gson.JsonParseException;
 import org.junit.Test;
 
 import java.io.ByteArrayInputStream;
@@ -79,18 +78,19 @@ public class TokenizationCardResponseTest {
         assertTrue(((List<?>) safe.get("tokens")).isEmpty());
     }
 
-    @Test(expected = JsonParseException.class)
-    public void doesNotFallBackWhenAdvisedTokensIsNotAList() {
-        read("{\"advisedTokens\":null,\"tokens\":[]}");
+    @Test public void doesNotFallBackWhenAdvisedTokensIsNotAList() {
+        assertTrue(read("{\"advisedTokens\":null,\"tokens\":[]}").isEmpty());
     }
 
-    @Test public void returnsNoListForAnEmptyBody() {
+    @Test public void returnsNoListForAnEmptyOrNonJsonBody() {
         assertTrue(read("").isEmpty());
+        assertTrue(read("Created").isEmpty());
+        assertTrue(read("[]").isEmpty());
     }
 
-    @Test(expected = JsonParseException.class)
-    public void rejectsAResponseWithoutTheUpdatedList() {
-        read("{\"status\":\"VERIFIED\"}");
+    @Test public void returnsNoListWithoutForwardingAResponseWithoutTheUpdatedList() {
+        assertTrue(read("{\"tokenRef\":\"" + tokenRef(1) + "\",\"status\":\"VERIFIED\"}").isEmpty());
+        assertTrue(read("{\"advisedTokens\":[\"" + tokenRef(1) + "\"]}").isEmpty());
     }
 
     private static String tokenRef(int index) {

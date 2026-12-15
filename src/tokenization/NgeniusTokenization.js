@@ -31,7 +31,7 @@ const { resolveModeConfig } = require('./modeConfig');
 const { resolveSessionParams } = require('./sessionParams');
 const FINAL_SCREEN_DURATION_MS = 1500;
 const {
-  paymentFailure, paymentSuccess, paymentCancellation, newVerifiedTokenRef,
+  paymentFailure, paymentSuccess, paymentCancellation, newVerifiedTokenRef, httpStatusOf,
 } = require('./paymentOutcome');
 const { walletTokenizationOrder } = require('./walletTokenizationOrder');
 const { normalizeOrderDetails } = require('./orderDetails');
@@ -554,7 +554,11 @@ const NgeniusTokenization = ({
         return persistSelection(tokenRef);
       }
     }
-    handleActionFailure({ stage: 'add', error: error || result, legacyResult: result, method });
+    const failure = error || result;
+    console.info('[TOKENIZATION_ADD]', state === VERIFICATION_STATES.SUCCESS
+      ? { method, code: 'ADDED_METHOD_NOT_IN_LIST', listedTokens: updatedTokenList?.tokens?.length ?? 0 }
+      : { method, code: failure?.code, httpStatus: httpStatusOf(failure) });
+    handleActionFailure({ stage: 'add', error: failure, legacyResult: result, method });
   }, [handleActionFailure, persistSelection, restoreRnModal]);
 
   const onSelectMethod = useCallback(
