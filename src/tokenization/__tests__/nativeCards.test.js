@@ -94,6 +94,55 @@ it('normalizes the specification Add Card advisedTokens list to tokens, newest f
   expect(outcome.updatedTokenList.tokens[0]).not.toHaveProperty('usageType');
 });
 
+describe('empty Add Card response', () => {
+  const page = { number: 0, size: 1, totalElements: 1, totalPages: 1 };
+  const sessionClient = getSession =>
+    registerCardContext({ getSession }, { prepareRequest: async () => ({ url, accessToken: 'fixture-fresh-access' }) });
+
+  it('reloads the updated list from the session', async () => {
+    const getSession = jest.fn().mockResolvedValue({ tokens: [verifiedCard], page, tncUrl: 'https://terms.test/terms' });
+    const attempt = create({ client: sessionClient(getSession) });
+    await ready(id);
+    result('Response', {});
+    expect(await attempt.promise).toEqual({
+      state: 'SUCCESS',
+      updatedTokenList: { tokens: [verifiedCard], page, tncUrl: 'https://terms.test/terms' },
+    });
+    expect(getSession).toHaveBeenCalledWith(action);
+  });
+
+  it.each([
+    [{ code: 'REQUEST_TIMEOUT' }, 'REQUEST_TIMEOUT'],
+    [{ code: 'NETWORK_ERROR' }, 'NETWORK_ERROR'],
+    [new Error('private session details'), 'TOKEN_LIST_UNAVAILABLE'],
+  ])('fails without exposing details when the session reload rejects with %j', async (error, code) => {
+    const attempt = create({ client: sessionClient(jest.fn().mockRejectedValue(error)) });
+    await ready(id);
+    result('Response', {});
+    const outcome = await attempt.promise;
+    expect(outcome).toMatchObject({ state: 'FAILED', result: { code } });
+    expect(JSON.stringify(outcome)).not.toContain('private session details');
+  });
+
+  it('fails when the reloaded session has no token list', async () => {
+    const attempt = create({ client: sessionClient(jest.fn().mockResolvedValue({})) });
+    await ready(id);
+    result('Response', {});
+    expect(await attempt.promise).toMatchObject({ state: 'FAILED', result: { code: 'TOKEN_LIST_UNAVAILABLE' } });
+  });
+
+  it('keeps a cancellation during the session reload terminal', async () => {
+    let resolve;
+    const getSession = jest.fn(() => new Promise(r => { resolve = r; }));
+    const attempt = create({ client: sessionClient(getSession) });
+    await ready(id);
+    result('Response', {});
+    attempt.cancel();
+    resolve({ tokens: [verifiedCard] });
+    expect(await attempt.promise).toEqual({ state: 'READY' });
+  });
+});
+
 it('rejects the old single-token response without returning its contents', async () => {
   const attempt = create();
   await ready(id);

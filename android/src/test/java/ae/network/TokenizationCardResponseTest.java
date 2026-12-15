@@ -84,6 +84,10 @@ public class TokenizationCardResponseTest {
         read("{\"advisedTokens\":null,\"tokens\":[]}");
     }
 
+    @Test public void returnsNoListForAnEmptyBody() {
+        assertTrue(read("").isEmpty());
+    }
+
     @Test(expected = JsonParseException.class)
     public void rejectsAResponseWithoutTheUpdatedList() {
         read("{\"status\":\"VERIFIED\"}");
