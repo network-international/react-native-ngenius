@@ -718,13 +718,9 @@ static NSURL *NICardTermsURL(id value) {
         NSDictionary *safe = nil;
         NSInteger status = [response isKindOfClass:NSHTTPURLResponse.class] ? ((NSHTTPURLResponse *)response).statusCode : 0;
         if (!error && status >= 200 && status < 300) {
-            // An empty body carries no list; JS reloads it from the session.
-            if (data.length == 0) {
-                safe = @{};
-            } else {
-                id body = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
-                if ([body isKindOfClass:NSDictionary.class]) safe = [self safeResponse:body];
-            }
+            // A 2xx means the card was added. Without a valid list JS reloads it from the session.
+            id body = data.length > 0 ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
+            safe = ([body isKindOfClass:NSDictionary.class] ? [self safeResponse:body] : nil) ?: @{};
         }
         NSDictionary *failure = nil;
         BOOL timedOut = [error.domain isEqualToString:NSURLErrorDomain] && error.code == NSURLErrorTimedOut;

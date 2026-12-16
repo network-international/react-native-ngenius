@@ -31,7 +31,7 @@ const { resolveModeConfig } = require('./modeConfig');
 const { resolveSessionParams } = require('./sessionParams');
 const FINAL_SCREEN_DURATION_MS = 1500;
 const {
-  paymentFailure, paymentSuccess, paymentCancellation, newVerifiedTokenRef,
+  paymentFailure, paymentSuccess, paymentCancellation, newVerifiedTokenRef, httpStatusOf,
 } = require('./paymentOutcome');
 const { walletTokenizationOrder } = require('./walletTokenizationOrder');
 const { normalizeOrderDetails } = require('./orderDetails');
@@ -485,7 +485,7 @@ const NgeniusTokenization = ({
     }
   }, [language, reportResult, restoreRnModal, tokenizationSessionRef]);
 
-  const persistSelection = useCallback(async tokenRef => {
+  const persistSelection = useCallback(async (tokenRef, { alreadySelected = false } = {}) => {
     if (!isCurrentJourney() || selectionAttemptRef.current) return;
     const client = backendSessionRef.current?.client;
     const attempt = {};
@@ -495,10 +495,13 @@ const NgeniusTokenization = ({
     setSelectionError(undefined);
     const isCurrent = () => selectionAttemptRef.current === attempt && isCurrentJourney();
     try {
-      if (typeof client?.selectToken !== 'function') throw new Error('Selection is unavailable');
-      const response = await client.selectToken({ outletRef, sessionRef: tokenizationSessionRef, tokenRef });
-      if (response?.status !== 'SELECTED') throw new Error('Selection was not confirmed');
+      if (!alreadySelected) {
+        if (typeof client?.selectToken !== 'function') throw new Error('Selection is unavailable');
+        const response = await client.selectToken({ outletRef, sessionRef: tokenizationSessionRef, tokenRef });
+        if (response?.status !== 'SELECTED') throw new Error('Selection was not confirmed');
+      }
     } catch (error) {
+      console.info('[TOKENIZATION_SELECT]', { code: error?.code, httpStatus: httpStatusOf(error), alreadySelected });
       if (isCurrent()) handleActionFailure({ stage: 'select', error });
       return;
     }
@@ -545,16 +548,29 @@ const NgeniusTokenization = ({
       setTnc(current => ({ loaded: true, url: tncUrl ?? current.url }));
       setSavedTokens(current => ({ ...current, loading: false, tokens, page, failed: false }));
       setSelectedTokenRef(current => savedPaymentMethodSelection(tokens, current) ? current : null);
+      // An empty Add Card response is followed by Get Session, whose selectedToken is the
+      // method just added. It may already be listed (an existing card was added again).
+      const { selectedTokenRef } = updatedTokenList;
+      const selectedAdded = method === 'CARD' && selectedTokenRef &&
+        tokens.find(token => token?.tokenRef === selectedTokenRef)?.type === 'CARD' ? selectedTokenRef : null;
       const tokenRef = newVerifiedTokenRef(previous.tokens, tokens, method, {
         previousPage: previous.page, updatedPage: page,
+      }) || (selectedAdded && savedPaymentMethodSelection(tokens, selectedAdded) ? selectedAdded : null);
+      console.info('[TOKENIZATION_ADD]', {
+        method, listedTokens: tokens.length, hasSelectedToken: Boolean(selectedTokenRef), matchedNewToken: Boolean(tokenRef),
       });
       if (tokenRef) {
         // The native Pay action already chose this new method. Persist the choice
         // before returning control to the merchant, and never select a prior card.
-        return persistSelection(tokenRef);
+        // Get Session's selectedToken is already selected on the backend.
+        return persistSelection(tokenRef, { alreadySelected: tokenRef === selectedTokenRef });
       }
     }
-    handleActionFailure({ stage: 'add', error: error || result, legacyResult: result, method });
+    const failure = error || result;
+    console.info('[TOKENIZATION_ADD]', state === VERIFICATION_STATES.SUCCESS
+      ? { method, code: 'ADDED_METHOD_NOT_IN_LIST', listedTokens: updatedTokenList?.tokens?.length ?? 0 }
+      : { method, code: failure?.code, httpStatus: httpStatusOf(failure) });
+    handleActionFailure({ stage: 'add', error: failure, legacyResult: result, method });
   }, [handleActionFailure, persistSelection, restoreRnModal]);
 
   const onSelectMethod = useCallback(

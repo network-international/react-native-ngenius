@@ -333,6 +333,43 @@ it('selects only the newly verified Card in the same session and closes after co
   noTokenizationOrPayment();
 });
 
+it('confirms the selectedToken reported after Add Card when that Card is already listed', async () => {
+  const creation = deferred();
+  startNativeCardTokenization.mockReturnValue({ promise: creation.promise, cancel: jest.fn() });
+  const client = defaultClient();
+  client.getSession.mockResolvedValue({ tokens: [card, other] });
+  client.selectToken.mockResolvedValue({ status: 'SELECTED' });
+  await open({ tokenizationClient: client });
+  await act(async () => { screen().onSelectMethod('CARD'); await flush(); });
+  await act(async () => {
+    creation.resolve({ state: 'SUCCESS', updatedTokenList: { tokens: [card, other], selectedTokenRef: other.tokenRef } });
+    await flush();
+  });
+  expect(client.selectToken).not.toHaveBeenCalled();
+  expect(props.onSelectionComplete).toHaveBeenCalledWith({ flow: 'TOKENIZATION', status: 'SELECTED', canClose: true, sessionRef: 'session-1' });
+});
+
+it('completes a ONCE_OFF Card that Get Session reports only as selectedToken', async () => {
+  const onceOff = { ...card, tokenRef: '01a27920-e78b-75dd-b8fd-20976cad3c8e' };
+  const creation = deferred();
+  startNativeCardTokenization.mockReturnValue({ promise: creation.promise, cancel: jest.fn() });
+  const client = defaultClient();
+  client.getSession.mockResolvedValue({ tokens: [] });
+  await open({ tokenizationClient: client });
+  await act(async () => { screen().onSelectMethod('CARD'); await flush(); });
+  await act(async () => {
+    creation.resolve({ state: 'SUCCESS', updatedTokenList: { tokens: [onceOff], selectedTokenRef: onceOff.tokenRef } });
+    await flush();
+  });
+  expect(client.selectToken).not.toHaveBeenCalled();
+  expect(props.onError).not.toHaveBeenCalled();
+  expect(modal().visible).toBe(false);
+  expect(props.onResult).toHaveBeenCalledWith({
+    statusCode: 200, message: 'Payment method confirmed.', sessionID: 'session-1',
+  });
+  expect(props.onSelectionComplete).toHaveBeenCalledWith({ flow: 'TOKENIZATION', status: 'SELECTED', canClose: true, sessionRef: 'session-1' });
+});
+
 it('falls back to the first eligible method if refresh removes the manual choice, and clears an empty list', async () => {
   const client = defaultClient();
   client.getSession.mockResolvedValueOnce({ tokens: [card, other] })

@@ -45,16 +45,30 @@ export const startNativeCardTokenization = ({
   const refreshTokenList = async () => {
     try {
       if (typeof client?.getSession !== 'function') throw new Error('Session is unavailable');
-      const { tokens, page, tncUrl } = await client.getSession({ outletRef, sessionRef });
+      const { tokens, page, tncUrl, selectedToken } = await client.getSession({ outletRef, sessionRef });
       if (!Array.isArray(tokens)) throw new Error('Session token list is unavailable');
+      console.info('[TOKENIZATION_ADD_REFRESH]', {
+        listedTokens: tokens.length,
+        hasSelectedToken: Boolean(selectedToken?.tokenRef),
+        selectedTokenListed: Boolean(selectedToken?.tokenRef && tokens.some(token => token?.tokenRef === selectedToken.tokenRef)),
+      });
+      // The backend reports the card just added as selectedToken, not in advisedTokens.
+      const added = selectedToken && selectedToken.tokenRef &&
+        !tokens.some(token => token?.tokenRef === selectedToken.tokenRef);
       return {
         state: VERIFICATION_STATES.SUCCESS,
-        updatedTokenList: { tokens, ...(page ? { page } : {}), ...(tncUrl ? { tncUrl } : {}) },
+        updatedTokenList: {
+          tokens: added ? [selectedToken, ...tokens] : tokens,
+          ...(selectedToken?.tokenRef ? { selectedTokenRef: selectedToken.tokenRef } : {}),
+          ...(page ? { page } : {}),
+          ...(tncUrl ? { tncUrl } : {}),
+        },
       };
     } catch (error) {
       const code = ['ACCESS_TOKEN_UNAVAILABLE', 'NETWORK_ERROR', 'REQUEST_TIMEOUT'].includes(error?.code)
         ? error.code
         : 'TOKEN_LIST_UNAVAILABLE';
+      console.info('[TOKENIZATION_ADD_REFRESH]', { code, httpStatus: httpStatusOf(error) });
       return failure(code, undefined, httpStatusOf(error));
     }
   };
