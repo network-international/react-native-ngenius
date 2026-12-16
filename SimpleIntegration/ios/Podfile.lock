@@ -240,7 +240,7 @@ PODS:
   - React-jsinspector (0.70.3)
   - React-logger (0.70.3):
     - glog
-  - react-native-ni-sdk (3.3.0-rc-non-production.2):
+  - react-native-ni-sdk (3.3.0-rc-non-production.3):
     - NISdk (= 6.1.6)
     - React
   - React-perflogger (0.70.3)

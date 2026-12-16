@@ -2,9 +2,9 @@
 
 This release candidate is for integration testing and demonstrations only. It is not approved for production use.
 
-Package: `@network-international/react-native-ngenius@3.3.0-rc-non-production.2`
+Package: `@network-international/react-native-ngenius@3.3.0-rc-non-production.3`
 
-Source tag: `v3.3.0-rc-non-production.2`
+Source tag: `v3.3.0-rc-non-production.3`
 
 Install the versioned SDK tarball as a dependency of the merchant app. This package contains the JavaScript SDK and its Android and iOS integration sources. The merchant app must compile the native integration for each platform.
 
