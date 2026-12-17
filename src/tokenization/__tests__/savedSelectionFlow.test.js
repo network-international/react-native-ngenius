@@ -479,6 +479,19 @@ it('returns the advised Card and token type with the final-screen setting omitte
   });
 });
 
+it('keeps completion metadata independent of merchant mutations to onResult', async () => {
+  await open({ onResult: jest.fn(result => {
+    result.tokenType = 'WALLET';
+    result.card.last4 = '9999';
+    result.card.extra = 'merchant value';
+  }) });
+  await confirm();
+  expect(props.onSelectionComplete).toHaveBeenCalledWith({
+    flow: 'TOKENIZATION', status: 'SELECTED', canClose: true, sessionRef: 'session-1',
+    tokenType: 'CARD', card: { scheme: 'VISA', last4: '1234' },
+  });
+});
+
 it('keeps a failed request open for retry or another selection without tokenization callbacks', async () => {
   const client = defaultClient();
   client.selectToken.mockRejectedValueOnce(new Error('private backend response'))

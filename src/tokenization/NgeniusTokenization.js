@@ -160,12 +160,13 @@ const NgeniusTokenization = ({
 
   const reportSelectionComplete = useCallback((reference, card, tokenType) => {
     const result = paymentSuccess(reference, card, tokenType);
+    const completion = {
+      flow: FLOW, status: 'SELECTED', canClose: true, sessionRef: reference,
+      ...(result.tokenType ? { tokenType: result.tokenType } : {}),
+      ...(result.card ? { card: { ...result.card } } : {}),
+    };
     if (reportResult(result, true)) {
-      onSelectionCompleteRef.current?.({
-        flow: FLOW, status: 'SELECTED', canClose: true, sessionRef: reference,
-        ...(result.tokenType ? { tokenType: result.tokenType } : {}),
-        ...(result.card ? { card: result.card } : {}),
-      });
+      onSelectionCompleteRef.current?.(completion);
     }
   }, [reportResult]);
 
