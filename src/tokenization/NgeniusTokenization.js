@@ -84,6 +84,7 @@ const NgeniusTokenization = ({
   const backendSessionRef = useRef(null);
   const [refreshNonce, setRefreshNonce] = useState(0);
   const [selectedTokenRef, setSelectedTokenRef] = useState(null);
+  const [confirmedCard, setConfirmedCard] = useState(null);
   const [mcpChoice, setMcpChoice] = useState(null);
   const [mcpClockTick, refreshMcpClock] = useState(0);
   const [selectionStatus, setSelectionStatus] = useState('idle');
@@ -485,11 +486,13 @@ const NgeniusTokenization = ({
     }
   }, [language, reportResult, restoreRnModal, tokenizationSessionRef]);
 
-  const persistSelection = useCallback(async (tokenRef, { alreadySelected = false } = {}) => {
+  const persistSelection = useCallback(async (tokenRef, { alreadySelected = false, card } = {}) => {
     if (!isCurrentJourney() || selectionAttemptRef.current) return;
     const client = backendSessionRef.current?.client;
     const attempt = {};
     selectionAttemptRef.current = attempt;
+    const cardDetails = card || selectionUiRef.current.savedTokens?.tokens?.find(token => token?.tokenRef === tokenRef)?.cardDetails;
+    setConfirmedCard(cardDetails?.scheme && cardDetails?.last4 ? { scheme: cardDetails.scheme, last4: cardDetails.last4 } : null);
     selectionUiRef.current = { ...selectionUiRef.current, selectionStatus: 'submitting' };
     setSelectionStatus('submitting');
     setSelectionError(undefined);
@@ -563,7 +566,10 @@ const NgeniusTokenization = ({
         // The native Pay action already chose this new method. Persist the choice
         // before returning control to the merchant, and never select a prior card.
         // Get Session's selectedToken is already selected on the backend.
-        return persistSelection(tokenRef, { alreadySelected: tokenRef === selectedTokenRef });
+        return persistSelection(tokenRef, {
+          alreadySelected: tokenRef === selectedTokenRef,
+          card: tokens.find(token => token?.tokenRef === tokenRef)?.cardDetails,
+        });
       }
     }
     const failure = error || result;
@@ -830,6 +836,7 @@ const NgeniusTokenization = ({
           mcpSelection={mcpSelection}
           onSelectMcpCurrency={onSelectMcpCurrency}
           selectedTokenRef={selectedTokenRef}
+          confirmedCard={confirmedCard}
           onSelectToken={onSelectToken}
           onConfirmSavedToken={confirmSavedToken}
           modeConfig={resolvedModeConfig}
