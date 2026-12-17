@@ -84,7 +84,6 @@ const NgeniusTokenization = ({
   const backendSessionRef = useRef(null);
   const [refreshNonce, setRefreshNonce] = useState(0);
   const [selectedTokenRef, setSelectedTokenRef] = useState(null);
-  const [confirmedCard, setConfirmedCard] = useState(null);
   const [mcpChoice, setMcpChoice] = useState(null);
   const [mcpClockTick, refreshMcpClock] = useState(0);
   const [selectionStatus, setSelectionStatus] = useState('idle');
@@ -497,7 +496,6 @@ const NgeniusTokenization = ({
     const masked = maskedCard(chosen?.cardDetails);
     // Only a Card is reported to the merchant. A Wallet token never contributes card values.
     attempt.card = chosen?.type === 'CARD' && !chosen?.walletType ? masked : undefined;
-    setConfirmedCard(masked || null);
     selectionUiRef.current = { ...selectionUiRef.current, selectionStatus: 'submitting' };
     setSelectionStatus('submitting');
     setSelectionError(undefined);
@@ -841,7 +839,6 @@ const NgeniusTokenization = ({
           mcpSelection={mcpSelection}
           onSelectMcpCurrency={onSelectMcpCurrency}
           selectedTokenRef={selectedTokenRef}
-          confirmedCard={confirmedCard}
           onSelectToken={onSelectToken}
           onConfirmSavedToken={confirmSavedToken}
           modeConfig={resolvedModeConfig}
