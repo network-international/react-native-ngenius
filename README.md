@@ -232,12 +232,12 @@ Get Session's boolean `isMcpEnabled` (earlier alias `isMcpSelected`) means merch
 `mcpEnabled`. It does not supply the shopper's selected currency, a currency list, a quote or
 transaction-level eligibility. See [wallet and MCP delivery dependencies](docs/wallet-mcp-delivery.md).
 
-`onResult` receives `{ statusCode, message, sessionID? }`. `sessionID` is the merchant session reference
+`onResult` receives `{ statusCode, message, sessionID?, card? }`. `sessionID` is the merchant session reference
 and is omitted if the session could not be initialized. `200` means token selection is confirmed.
 `499` means the shopper or host dismissed the SDK, with a message identifying how it closed.
 `401` means authentication failed during initialization and `402` means authentication expired
 after opening. Other failure codes report the failed operation. Recoverable errors are emitted
-while the SDK is still open and can be followed by a successful result or dismissal. Start payment
+while the SDK is still open and can be followed by a successful result or dismissal. On `200` for a Card, `card` is `{ scheme, last4 }`, for example `{ scheme: 'Mastercard', last4: '0275' }`. These are masked display values only. The same `card` is also on `onSelectionComplete`. It is omitted when the scheme or last four digits are unknown. The card number, expiry, CVV and token reference never reach the merchant app. Start payment
 only on `200`. Use either `onResult` or the existing `onSelectionComplete` for the payment handoff.
 
 `408` means the request timed out and its outcome could not be confirmed. Initialization timeout

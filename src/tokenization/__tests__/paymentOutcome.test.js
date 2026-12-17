@@ -95,3 +95,33 @@ it('declines ambiguous, duplicate or partial lists rather than choosing another 
   expect(newVerifiedTokenRef([existing], [existing, added], 'CARD', { previousPage: incomplete })).toBeNull();
   expect(newVerifiedTokenRef([existing], [added], 'CARD', { updatedPage: incomplete })).toBeNull();
 });
+
+describe('masked card on a successful selection', () => {
+  const { maskedCard } = require('../paymentOutcome');
+
+  it('adds only the scheme and last four digits', () => {
+    const outcome = paymentSuccess('session-1', {
+      scheme: 'Mastercard', last4: '0275', expiry: '2030-12', tokenRef: 'private-token', pan: '5555555555550275',
+    });
+    expect(outcome).toEqual({
+      statusCode: 200, message: 'Payment method confirmed.', sessionID: 'session-1',
+      card: { scheme: 'Mastercard', last4: '0275' },
+    });
+    expect(JSON.stringify(outcome)).not.toMatch(/private-token|2030-12|5555555555550275/);
+  });
+
+  it.each([
+    undefined, null, {}, { scheme: 'Visa' }, { last4: '0275' },
+    { scheme: '', last4: '0275' }, { scheme: 'Visa', last4: '027' },
+    { scheme: 'Visa', last4: '02751' }, { scheme: 'Visa', last4: 'abcd' },
+    { scheme: 'Visa', last4: 275 }, { scheme: 'x'.repeat(51), last4: '0275' },
+  ])('omits the card for %j', card => {
+    expect(maskedCard(card)).toBeUndefined();
+    expect(paymentSuccess('session-1', card)).not.toHaveProperty('card');
+  });
+
+  it('never adds a card to a cancellation or failure', () => {
+    expect(paymentCancellation('session-1', 'swipe')).not.toHaveProperty('card');
+    expect(paymentFailure('session-1', { httpStatus: 500 })).not.toHaveProperty('card');
+  });
+});

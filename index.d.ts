@@ -289,6 +289,18 @@ export interface TokenizationPaymentResult {
   message: string;
   /** Available after Get Session succeeds. A 200 also requires confirmed token selection. */
   sessionID?: string;
+  /**
+   * Masked display values of the chosen card. Present only on a 200 for a Card whose scheme and
+   * last four digits are known. Never includes the card number, expiry, CVV or token reference.
+   */
+  card?: TokenizationMaskedCard;
+}
+
+export interface TokenizationMaskedCard {
+  /** Card scheme name as returned by the Gateway, for example "Mastercard". */
+  scheme: string;
+  /** Last four digits of the card number. */
+  last4: string;
 }
 
 /** Values are minor units (for example AED "3910" displays as AED 39.10). */
@@ -320,6 +332,8 @@ export interface TokenizationSelectionCompletion {
   status: 'SELECTED';
   canClose: true;
   sessionRef: string;
+  /** Masked display values of the chosen card, when known. See TokenizationPaymentResult.card. */
+  card?: TokenizationMaskedCard;
 }
 
 /** Local presentation settings. All other behaviour comes from Get Session. */

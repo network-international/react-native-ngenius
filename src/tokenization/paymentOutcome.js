@@ -12,7 +12,18 @@ const merchantResult = (statusCode, message, sessionID) => ({
   ...(validReference(sessionID) ? { sessionID } : {}),
 });
 
-const paymentSuccess = sessionID => merchantResult(200, 'Payment method confirmed.', sessionID);
+// Masked card display values only: scheme and the last four digits. Anything else is dropped.
+const maskedCard = card => (
+  typeof card?.scheme === 'string' && card.scheme.trim().length > 0 && card.scheme.length <= 50 &&
+  typeof card?.last4 === 'string' && /^[0-9]{4}$/.test(card.last4)
+    ? { scheme: card.scheme, last4: card.last4 }
+    : undefined
+);
+
+const paymentSuccess = (sessionID, card) => {
+  const masked = maskedCard(card);
+  return { ...merchantResult(200, 'Payment method confirmed.', sessionID), ...(masked ? { card: masked } : {}) };
+};
 
 const dismissalMessages = {
   backdrop: 'Checkout dismissed by tapping outside the payment methods.',
@@ -124,4 +135,4 @@ const newVerifiedTokenRef = (previousTokens, updatedTokens, method, { previousPa
   return matchesMethod && savedPaymentMethodSelection(updatedTokens, token.tokenRef) ? token.tokenRef : null;
 };
 
-module.exports = { paymentFailure, paymentSuccess, paymentCancellation, newVerifiedTokenRef, httpStatusOf };
+module.exports = { maskedCard, paymentFailure, paymentSuccess, paymentCancellation, newVerifiedTokenRef, httpStatusOf };

@@ -31,7 +31,7 @@ const { resolveModeConfig } = require('./modeConfig');
 const { resolveSessionParams } = require('./sessionParams');
 const FINAL_SCREEN_DURATION_MS = 1500;
 const {
-  paymentFailure, paymentSuccess, paymentCancellation, newVerifiedTokenRef, httpStatusOf,
+  maskedCard, paymentFailure, paymentSuccess, paymentCancellation, newVerifiedTokenRef, httpStatusOf,
 } = require('./paymentOutcome');
 const { walletTokenizationOrder } = require('./walletTokenizationOrder');
 const { normalizeOrderDetails } = require('./orderDetails');
@@ -159,23 +159,24 @@ const NgeniusTokenization = ({
     return true;
   }, []);
 
-  const reportSelectionComplete = useCallback(reference => {
-    if (reportResult(paymentSuccess(reference), true)) {
+  const reportSelectionComplete = useCallback((reference, card) => {
+    const masked = maskedCard(card);
+    if (reportResult(paymentSuccess(reference, masked), true)) {
       onSelectionCompleteRef.current?.({
-        flow: FLOW, status: 'SELECTED', canClose: true, sessionRef: reference,
+        flow: FLOW, status: 'SELECTED', canClose: true, sessionRef: reference, ...(masked ? { card: masked } : {}),
       });
     }
   }, [reportResult]);
 
-  const reportClosedJourney = useCallback((journey, confirmed) => {
-    if (confirmed) reportSelectionComplete(confirmed);
+  const reportClosedJourney = useCallback((journey, confirmed, card) => {
+    if (confirmed) reportSelectionComplete(confirmed, card);
     else reportResult(paymentCancellation(journey?.client ? journey.sessionRef : undefined, 'host'), true);
   }, [reportResult, reportSelectionComplete]);
 
   useEffect(() => {
     if (!visible) {
       if (wasVisibleRef.current) {
-        reportClosedJourney(backendSessionRef.current, selectionAttemptRef.current?.confirmed);
+        reportClosedJourney(backendSessionRef.current, selectionAttemptRef.current?.confirmed, selectionAttemptRef.current?.card);
       }
       setSelectedTokenRef(null);
       setMcpChoice(null);
@@ -227,6 +228,7 @@ const NgeniusTokenization = ({
       const wasVisible = wasVisibleRef.current;
       const journey = backendSessionRef.current;
       const confirmed = selectionAttemptRef.current?.confirmed;
+      const confirmedMasked = selectionAttemptRef.current?.card;
       nativeCardCancelRef.current?.();
       selectionAttemptRef.current = null;
       nativeCardCancelRef.current = null;
@@ -235,7 +237,7 @@ const NgeniusTokenization = ({
       nativeGateRef.current = null;
       // React may run effect cleanup and mount again without actually unmounting.
       if (wasVisible) Promise.resolve().then(() => {
-        if (lifecycleRef.current === lifecycle) reportClosedJourney(journey, confirmed);
+        if (lifecycleRef.current === lifecycle) reportClosedJourney(journey, confirmed, confirmedMasked);
       });
     };
   }, [reportClosedJourney]);
@@ -244,7 +246,7 @@ const NgeniusTokenization = ({
     const previous = previousSessionRef.current;
     if (previous.outletRef === outletRef && previous.sessionRef === tokenizationSessionRef) return;
     if (selectionAttemptRef.current?.confirmed) {
-      reportSelectionComplete(selectionAttemptRef.current.confirmed);
+      reportSelectionComplete(selectionAttemptRef.current.confirmed, selectionAttemptRef.current.card);
     }
     previousSessionRef.current = { outletRef, sessionRef: tokenizationSessionRef };
     terminalOutcomeRef.current = false;
@@ -486,13 +488,16 @@ const NgeniusTokenization = ({
     }
   }, [language, reportResult, restoreRnModal, tokenizationSessionRef]);
 
-  const persistSelection = useCallback(async (tokenRef, { alreadySelected = false, card } = {}) => {
+  const persistSelection = useCallback(async (tokenRef, { alreadySelected = false, token: addedToken } = {}) => {
     if (!isCurrentJourney() || selectionAttemptRef.current) return;
     const client = backendSessionRef.current?.client;
     const attempt = {};
     selectionAttemptRef.current = attempt;
-    const cardDetails = card || selectionUiRef.current.savedTokens?.tokens?.find(token => token?.tokenRef === tokenRef)?.cardDetails;
-    setConfirmedCard(cardDetails?.scheme && cardDetails?.last4 ? { scheme: cardDetails.scheme, last4: cardDetails.last4 } : null);
+    const chosen = addedToken || selectionUiRef.current.savedTokens?.tokens?.find(token => token?.tokenRef === tokenRef);
+    const masked = maskedCard(chosen?.cardDetails);
+    // Only a Card is reported to the merchant. A Wallet token never contributes card values.
+    attempt.card = chosen?.type === 'CARD' && !chosen?.walletType ? masked : undefined;
+    setConfirmedCard(masked || null);
     selectionUiRef.current = { ...selectionUiRef.current, selectionStatus: 'submitting' };
     setSelectionStatus('submitting');
     setSelectionError(undefined);
@@ -520,7 +525,7 @@ const NgeniusTokenization = ({
     selectionAttemptRef.current = null;
     setSelectionClosed(true);
     sessionRef.current.close();
-    reportSelectionComplete(tokenizationSessionRef);
+    reportSelectionComplete(tokenizationSessionRef, attempt.card);
   }, [handleActionFailure, isCurrentJourney, outletRef, reportSelectionComplete, restoreRnModal, tokenizationSessionRef]);
 
   useEffect(() => {
@@ -532,7 +537,7 @@ const NgeniusTokenization = ({
       selectionAttemptRef.current = null;
       setSelectionClosed(true);
       sessionRef.current.close();
-      reportSelectionComplete(attempt.confirmed);
+      reportSelectionComplete(attempt.confirmed, attempt.card);
     }, FINAL_SCREEN_DURATION_MS);
     return () => clearTimeout(timer);
   }, [selectionStatus, isCurrentJourney, reportSelectionComplete]);
@@ -568,7 +573,7 @@ const NgeniusTokenization = ({
         // Get Session's selectedToken is already selected on the backend.
         return persistSelection(tokenRef, {
           alreadySelected: tokenRef === selectedTokenRef,
-          card: tokens.find(token => token?.tokenRef === tokenRef)?.cardDetails,
+          token: tokens.find(token => token?.tokenRef === tokenRef),
         });
       }
     }
