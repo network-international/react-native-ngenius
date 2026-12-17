@@ -289,6 +289,8 @@ export interface TokenizationPaymentResult {
   message: string;
   /** Available after Get Session succeeds. A 200 also requires confirmed token selection. */
   sessionID?: string;
+  /** Type of the confirmed payment token. Available on a successful selection. */
+  tokenType?: 'CARD' | 'WALLET';
   /**
    * Masked display values of the chosen card. Present only on a 200 for a Card whose scheme and
    * last four digits are known. Never includes the card number, expiry, CVV or token reference.
@@ -332,6 +334,8 @@ export interface TokenizationSelectionCompletion {
   status: 'SELECTED';
   canClose: true;
   sessionRef: string;
+  /** Type of the confirmed payment token, including an advised token. */
+  tokenType: 'CARD' | 'WALLET';
   /** Masked display values of the chosen card, when known. See TokenizationPaymentResult.card. */
   card?: TokenizationMaskedCard;
 }

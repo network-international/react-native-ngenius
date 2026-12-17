@@ -804,6 +804,11 @@ export default function TokenizationQA() {
                         backend to continue payment.
                       </Text>
                     ) : null}
+                    {result.tokenType ? (
+                      <Text testID="qa-result-token-type" style={QA_STYLES.helper}>
+                        Token type received: {result.tokenType}
+                      </Text>
+                    ) : null}
                     {result.card ? (
                       <Text testID="qa-result-card" style={QA_STYLES.helper}>
                         Merchant received: {result.card.scheme} {'\u2022\u2022\u2022\u2022'}{' '}

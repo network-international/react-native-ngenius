@@ -158,24 +158,27 @@ const NgeniusTokenization = ({
     return true;
   }, []);
 
-  const reportSelectionComplete = useCallback((reference, card) => {
-    const masked = maskedCard(card);
-    if (reportResult(paymentSuccess(reference, masked), true)) {
+  const reportSelectionComplete = useCallback((reference, card, tokenType) => {
+    const result = paymentSuccess(reference, card, tokenType);
+    if (reportResult(result, true)) {
       onSelectionCompleteRef.current?.({
-        flow: FLOW, status: 'SELECTED', canClose: true, sessionRef: reference, ...(masked ? { card: masked } : {}),
+        flow: FLOW, status: 'SELECTED', canClose: true, sessionRef: reference,
+        ...(result.tokenType ? { tokenType: result.tokenType } : {}),
+        ...(result.card ? { card: result.card } : {}),
       });
     }
   }, [reportResult]);
 
-  const reportClosedJourney = useCallback((journey, confirmed, card) => {
-    if (confirmed) reportSelectionComplete(confirmed, card);
+  const reportClosedJourney = useCallback((journey, confirmed, card, tokenType) => {
+    if (confirmed) reportSelectionComplete(confirmed, card, tokenType);
     else reportResult(paymentCancellation(journey?.client ? journey.sessionRef : undefined, 'host'), true);
   }, [reportResult, reportSelectionComplete]);
 
   useEffect(() => {
     if (!visible) {
       if (wasVisibleRef.current) {
-        reportClosedJourney(backendSessionRef.current, selectionAttemptRef.current?.confirmed, selectionAttemptRef.current?.card);
+        reportClosedJourney(backendSessionRef.current, selectionAttemptRef.current?.confirmed,
+          selectionAttemptRef.current?.card, selectionAttemptRef.current?.tokenType);
       }
       setSelectedTokenRef(null);
       setMcpChoice(null);
@@ -228,6 +231,7 @@ const NgeniusTokenization = ({
       const journey = backendSessionRef.current;
       const confirmed = selectionAttemptRef.current?.confirmed;
       const confirmedMasked = selectionAttemptRef.current?.card;
+      const confirmedType = selectionAttemptRef.current?.tokenType;
       nativeCardCancelRef.current?.();
       selectionAttemptRef.current = null;
       nativeCardCancelRef.current = null;
@@ -236,7 +240,7 @@ const NgeniusTokenization = ({
       nativeGateRef.current = null;
       // React may run effect cleanup and mount again without actually unmounting.
       if (wasVisible) Promise.resolve().then(() => {
-        if (lifecycleRef.current === lifecycle) reportClosedJourney(journey, confirmed, confirmedMasked);
+        if (lifecycleRef.current === lifecycle) reportClosedJourney(journey, confirmed, confirmedMasked, confirmedType);
       });
     };
   }, [reportClosedJourney]);
@@ -245,7 +249,8 @@ const NgeniusTokenization = ({
     const previous = previousSessionRef.current;
     if (previous.outletRef === outletRef && previous.sessionRef === tokenizationSessionRef) return;
     if (selectionAttemptRef.current?.confirmed) {
-      reportSelectionComplete(selectionAttemptRef.current.confirmed, selectionAttemptRef.current.card);
+      reportSelectionComplete(selectionAttemptRef.current.confirmed,
+        selectionAttemptRef.current.card, selectionAttemptRef.current.tokenType);
     }
     previousSessionRef.current = { outletRef, sessionRef: tokenizationSessionRef };
     terminalOutcomeRef.current = false;
@@ -493,6 +498,7 @@ const NgeniusTokenization = ({
     const attempt = {};
     selectionAttemptRef.current = attempt;
     const chosen = addedToken || selectionUiRef.current.savedTokens?.tokens?.find(token => token?.tokenRef === tokenRef);
+    attempt.tokenType = chosen?.type;
     const masked = maskedCard(chosen?.cardDetails);
     // Only a Card is reported to the merchant. A Wallet token never contributes card values.
     attempt.card = chosen?.type === 'CARD' && !chosen?.walletType ? masked : undefined;
@@ -523,7 +529,7 @@ const NgeniusTokenization = ({
     selectionAttemptRef.current = null;
     setSelectionClosed(true);
     sessionRef.current.close();
-    reportSelectionComplete(tokenizationSessionRef, attempt.card);
+    reportSelectionComplete(tokenizationSessionRef, attempt.card, attempt.tokenType);
   }, [handleActionFailure, isCurrentJourney, outletRef, reportSelectionComplete, restoreRnModal, tokenizationSessionRef]);
 
   useEffect(() => {
@@ -535,7 +541,7 @@ const NgeniusTokenization = ({
       selectionAttemptRef.current = null;
       setSelectionClosed(true);
       sessionRef.current.close();
-      reportSelectionComplete(attempt.confirmed, attempt.card);
+      reportSelectionComplete(attempt.confirmed, attempt.card, attempt.tokenType);
     }, FINAL_SCREEN_DURATION_MS);
     return () => clearTimeout(timer);
   }, [selectionStatus, isCurrentJourney, reportSelectionComplete]);

@@ -321,14 +321,14 @@ it('selects only the newly verified Card in the same session and closes after co
   expect(modal().visible).toBe(false);
   expect(jest.getTimerCount()).toBe(0);
   expect(props.onResult).toHaveBeenCalledWith({
-    statusCode: 200, message: 'Payment method confirmed.', sessionID: 'session-1', card: { scheme: expect.any(String), last4: '1234' },
+    statusCode: 200, tokenType: 'CARD', message: 'Payment method confirmed.', sessionID: 'session-1', card: { scheme: expect.any(String), last4: '1234' },
   });
   expect(props.onSelectionComplete).toHaveBeenCalledTimes(1);
   act(() => screen().onSelectToken(newCard.tokenRef));
   await confirm();
   expect(client.selectToken).toHaveBeenCalledTimes(1);
   expect(props.onSelectionComplete).toHaveBeenCalledTimes(1);
-  expect(props.onSelectionComplete).toHaveBeenCalledWith({ flow: 'TOKENIZATION', status: 'SELECTED', canClose: true, sessionRef: 'session-1', card: { scheme: expect.any(String), last4: '1234' } });
+  expect(props.onSelectionComplete).toHaveBeenCalledWith({ flow: 'TOKENIZATION', status: 'SELECTED', canClose: true, tokenType: 'CARD', sessionRef: 'session-1', card: { scheme: expect.any(String), last4: '1234' } });
   expect(JSON.stringify(props.onSelectionComplete.mock.calls)).not.toMatch(/f4b9c12c|cardDetails|savedToken|selectedToken/);
   noTokenizationOrPayment();
 });
@@ -346,7 +346,7 @@ it('confirms the selectedToken reported after Add Card when that Card is already
     await flush();
   });
   expect(client.selectToken).not.toHaveBeenCalled();
-  expect(props.onSelectionComplete).toHaveBeenCalledWith({ flow: 'TOKENIZATION', status: 'SELECTED', canClose: true, sessionRef: 'session-1', card: { scheme: expect.any(String), last4: '1234' } });
+  expect(props.onSelectionComplete).toHaveBeenCalledWith({ flow: 'TOKENIZATION', status: 'SELECTED', canClose: true, tokenType: 'CARD', sessionRef: 'session-1', card: { scheme: expect.any(String), last4: '1234' } });
 });
 
 it('completes a ONCE_OFF Card that Get Session reports only as selectedToken', async () => {
@@ -365,9 +365,9 @@ it('completes a ONCE_OFF Card that Get Session reports only as selectedToken', a
   expect(props.onError).not.toHaveBeenCalled();
   expect(modal().visible).toBe(false);
   expect(props.onResult).toHaveBeenCalledWith({
-    statusCode: 200, message: 'Payment method confirmed.', sessionID: 'session-1', card: { scheme: expect.any(String), last4: '1234' },
+    statusCode: 200, tokenType: 'CARD', message: 'Payment method confirmed.', sessionID: 'session-1', card: { scheme: expect.any(String), last4: '1234' },
   });
-  expect(props.onSelectionComplete).toHaveBeenCalledWith({ flow: 'TOKENIZATION', status: 'SELECTED', canClose: true, sessionRef: 'session-1', card: { scheme: expect.any(String), last4: '1234' } });
+  expect(props.onSelectionComplete).toHaveBeenCalledWith({ flow: 'TOKENIZATION', status: 'SELECTED', canClose: true, tokenType: 'CARD', sessionRef: 'session-1', card: { scheme: expect.any(String), last4: '1234' } });
 });
 
 it('falls back to the first eligible method if refresh removes the manual choice, and clears an empty list', async () => {
@@ -437,10 +437,10 @@ it('closes without a success screen as soon as selected-payment-data is acknowle
   expect(jest.getTimerCount()).toBe(0);
   expect(props.onResult).toHaveBeenCalledTimes(1);
   expect(props.onResult).toHaveBeenCalledWith({
-    statusCode: 200, message: 'Payment method confirmed.', sessionID: 'session-1', card: { scheme: expect.any(String), last4: '1234' },
+    statusCode: 200, tokenType: 'CARD', message: 'Payment method confirmed.', sessionID: 'session-1', card: { scheme: expect.any(String), last4: '1234' },
   });
   expect(props.onSelectionComplete).toHaveBeenCalledTimes(1);
-  expect(props.onSelectionComplete).toHaveBeenCalledWith({ flow: 'TOKENIZATION', status: 'SELECTED', canClose: true, sessionRef: 'session-1', card: { scheme: expect.any(String), last4: '1234' } });
+  expect(props.onSelectionComplete).toHaveBeenCalledWith({ flow: 'TOKENIZATION', status: 'SELECTED', canClose: true, tokenType: 'CARD', sessionRef: 'session-1', card: { scheme: expect.any(String), last4: '1234' } });
   expect(JSON.stringify(props.onSelectionComplete.mock.calls)).not.toMatch(/8a880dc0|cardDetails|savedToken|selectedToken|2030-12/);
   // Only the masked card is added. No token reference, expiry or other card field reaches the merchant.
   expect(Object.keys(props.onSelectionComplete.mock.calls[0][0].card).sort()).toEqual(['last4', 'scheme']);
@@ -450,6 +450,33 @@ it('closes without a success screen as soon as selected-payment-data is acknowle
   expect(client.selectToken).toHaveBeenCalledTimes(1);
   expect(props.onSelectionComplete).toHaveBeenCalledTimes(1);
   noTokenizationOrPayment();
+});
+
+it('returns the advised Card and token type with the final-screen setting omitted', async () => {
+  const transport = jest.fn()
+    .mockResolvedValueOnce({ status: 200, text: JSON.stringify({
+      advisedTokens: [card], paymentMethods: { card: ['VISA'], wallet: [] }, uiConfig: { showCardNumber: false },
+    }) })
+    .mockResolvedValueOnce({ status: 204 });
+  const client = createTokenizationClient({
+    baseUrl: 'https://session.test', getAccessToken: async () => 'fixture-token', transport,
+  });
+  await open({ tokenizationClient: client });
+  act(() => screen().onSelectToken(card.tokenRef));
+  expect(props.onResult).not.toHaveBeenCalled();
+  await confirm(card.tokenRef);
+  expect(modal().visible).toBe(false);
+  expect(screen().selectionStatus).not.toBe('confirmed');
+  expect(jest.getTimerCount()).toBe(0);
+  expect(props.onResult).toHaveBeenCalledTimes(1);
+  expect(props.onResult).toHaveBeenCalledWith({
+    statusCode: 200, message: 'Payment method confirmed.', sessionID: 'session-1',
+    tokenType: 'CARD', card: { scheme: 'VISA', last4: '1234' },
+  });
+  expect(props.onSelectionComplete).toHaveBeenCalledWith({
+    flow: 'TOKENIZATION', status: 'SELECTED', canClose: true, sessionRef: 'session-1',
+    tokenType: 'CARD', card: { scheme: 'VISA', last4: '1234' },
+  });
 });
 
 it('keeps a failed request open for retry or another selection without tokenization callbacks', async () => {
@@ -538,7 +565,7 @@ it.each(['ios', 'android'])('confirms a saved Card through the merchant-created 
     expect(modal().visible).toBe(false);
     expect(props.onResult).toHaveBeenCalledTimes(1);
     expect(props.onResult).toHaveBeenCalledWith({
-      statusCode: 200, message: 'Payment method confirmed.', sessionID: 'merchant-session', card: { scheme: expect.any(String), last4: '1234' },
+      statusCode: 200, tokenType: 'CARD', message: 'Payment method confirmed.', sessionID: 'merchant-session', card: { scheme: expect.any(String), last4: '1234' },
     });
     expect(transport).toHaveBeenCalledTimes(2);
     noTokenizationOrPayment();
@@ -1054,10 +1081,10 @@ it('keeps a saved Wallet selectable without new wallet capture and confirms it i
   });
   expect(props.onResult).toHaveBeenCalledTimes(1);
   expect(props.onResult).toHaveBeenCalledWith({
-    statusCode: 200, message: 'Payment method confirmed.', sessionID: 'session-1',
+    statusCode: 200, tokenType: 'WALLET', message: 'Payment method confirmed.', sessionID: 'session-1',
   });
   expect(props.onSelectionComplete).toHaveBeenCalledWith({
-    flow: 'TOKENIZATION', status: 'SELECTED', canClose: true, sessionRef: 'session-1',
+    flow: 'TOKENIZATION', status: 'SELECTED', canClose: true, tokenType: 'WALLET', sessionRef: 'session-1',
   });
   noTokenizationOrPayment();
 });
@@ -1165,9 +1192,9 @@ it.each([
     if (selectionStatus === 204) {
       expect(modal().visible).toBe(false);
       expect(props.onResult).toHaveBeenCalledTimes(1);
-      expect(props.onResult).toHaveBeenCalledWith({ statusCode: 200, message: 'Payment method confirmed.', sessionID: 'session-1', card: { scheme: 'MASTERCARD', last4: '1234' } });
+      expect(props.onResult).toHaveBeenCalledWith({ statusCode: 200, tokenType: 'CARD', message: 'Payment method confirmed.', sessionID: 'session-1', card: { scheme: 'MASTERCARD', last4: '1234' } });
       expect(props.onSelectionComplete).toHaveBeenCalledTimes(1);
-      expect(props.onSelectionComplete).toHaveBeenCalledWith({ flow: 'TOKENIZATION', status: 'SELECTED', canClose: true, sessionRef: 'session-1', card: { scheme: 'MASTERCARD', last4: '1234' } });
+      expect(props.onSelectionComplete).toHaveBeenCalledWith({ flow: 'TOKENIZATION', status: 'SELECTED', canClose: true, tokenType: 'CARD', sessionRef: 'session-1', card: { scheme: 'MASTERCARD', last4: '1234' } });
       noTokenizationOrPayment();
     } else {
       expect(modal().visible).toBe(true);

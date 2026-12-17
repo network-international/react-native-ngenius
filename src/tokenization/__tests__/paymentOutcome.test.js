@@ -96,6 +96,25 @@ it('declines ambiguous, duplicate or partial lists rather than choosing another 
   expect(newVerifiedTokenRef([existing], [added], 'CARD', { updatedPage: incomplete })).toBeNull();
 });
 
+describe('confirmed token type', () => {
+  it('returns CARD with its masked display values', () => {
+    expect(paymentSuccess('session-1', { scheme: 'VISA', last4: '0275' }, 'CARD')).toEqual({
+      statusCode: 200, message: 'Payment method confirmed.', sessionID: 'session-1',
+      tokenType: 'CARD', card: { scheme: 'VISA', last4: '0275' },
+    });
+  });
+
+  it('returns WALLET while omitting funding-card display values', () => {
+    expect(paymentSuccess('session-1', { scheme: 'VISA', last4: '0275' }, 'WALLET')).toEqual({
+      statusCode: 200, message: 'Payment method confirmed.', sessionID: 'session-1', tokenType: 'WALLET',
+    });
+  });
+
+  it.each([undefined, null, '', 'PERMANENT', 'UNKNOWN'])('omits an unknown token type (%j)', tokenType => {
+    expect(paymentSuccess('session-1', undefined, tokenType)).not.toHaveProperty('tokenType');
+  });
+});
+
 describe('masked card on a successful selection', () => {
   const { maskedCard } = require('../paymentOutcome');
 

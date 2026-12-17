@@ -20,9 +20,13 @@ const maskedCard = card => (
     : undefined
 );
 
-const paymentSuccess = (sessionID, card) => {
-  const masked = maskedCard(card);
-  return { ...merchantResult(200, 'Payment method confirmed.', sessionID), ...(masked ? { card: masked } : {}) };
+const paymentSuccess = (sessionID, card, tokenType) => {
+  const masked = tokenType === 'WALLET' ? undefined : maskedCard(card);
+  return {
+    ...merchantResult(200, 'Payment method confirmed.', sessionID),
+    ...(tokenType === 'CARD' || tokenType === 'WALLET' ? { tokenType } : {}),
+    ...(masked ? { card: masked } : {}),
+  };
 };
 
 const dismissalMessages = {

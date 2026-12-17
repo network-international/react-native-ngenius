@@ -166,8 +166,13 @@ it('drives the offline session preview and closes after confirmed selection', as
   expect(screen.props.order).toBeUndefined();
   expect(screen.props.paymentMethods).toBeUndefined();
   await expect(transport({ method: 'PUT' })).resolves.toEqual({ status: 204 });
-  act(() => screen.props.onResult({ statusCode: 200, message: 'Payment method selected.', sessionID: 'preview-session' }));
+  act(() => screen.props.onResult({
+    statusCode: 200, message: 'Payment method selected.', sessionID: 'preview-session',
+    tokenType: 'CARD', card: { scheme: 'MASTERCARD', last4: '0275' },
+  }));
   expect(tree.root.findAllByType('NgeniusTokenization')).toHaveLength(0);
+  expect(byId('qa-result-token-type').children).toEqual(['Token type received: ', 'CARD']);
+  expect(byId('qa-result-card').children).toEqual(expect.arrayContaining(['MASTERCARD', '0275']));
 });
 
 it('attaches synthetic MCP quotes to the currency selection preview', async () => {
