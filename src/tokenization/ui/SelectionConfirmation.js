@@ -2,7 +2,7 @@ import React, { useEffect, useRef } from 'react';
 import { View, Text, Animated } from 'react-native';
 import useReducedMotion from './useReducedMotion';
 
-export default function SelectionConfirmation({ styles, color, backgroundColor, title }) {
+export default function SelectionConfirmation({ styles, color, backgroundColor, title, detail }) {
   const reducedMotion = useReducedMotion(null);
   const progress = useRef(new Animated.Value(0.75)).current;
   useEffect(() => {
@@ -24,6 +24,7 @@ export default function SelectionConfirmation({ styles, color, backgroundColor, 
         <Text style={{ color, fontSize: 44, lineHeight: 56 }}>✓</Text>
       </Animated.View>
       <Text accessibilityRole="header" style={styles.statusTitle}>{title}</Text>
+      {detail ? <Text testID="selection-status-card" style={styles.pageSubtitle}>{detail}</Text> : null}
     </View>
   );
 }

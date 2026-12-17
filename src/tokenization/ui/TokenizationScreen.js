@@ -73,6 +73,7 @@ const TokenizationScreen = ({
   onSelectMcpCurrency,
   onRetrySavedTokens,
   selectedTokenRef,
+  confirmedCard,
   onSelectToken,
   onConfirmSavedToken,
   onSelectMethod,
@@ -202,7 +203,8 @@ const TokenizationScreen = ({
           initialExpanded={modeConfig.orderSummaryInitiallyExpanded} /> : null}
         {selectionConfirmed ? (
           <SelectionConfirmation styles={styles} color={theme.layout.colors.success}
-            backgroundColor={theme.layout.colors.successBackground} title={t(language, 'PAYMENT_METHOD_SELECTED')} />
+            backgroundColor={theme.layout.colors.successBackground} title={t(language, 'PAYMENT_METHOD_SELECTED')}
+            detail={confirmedCard?.scheme && confirmedCard?.last4 ? `${confirmedCard.scheme} •••• ${confirmedCard.last4}` : undefined} />
         ) : selectionPending ? (
           <SelectionStatusView styles={styles} spinnerColor={theme.branding.focusColor}
             loadingLabel={labels.selectionPending || t(language, 'SELECTING_PAYMENT_METHOD')} />

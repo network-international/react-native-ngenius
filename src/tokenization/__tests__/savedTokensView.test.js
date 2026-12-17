@@ -413,6 +413,18 @@ it('shows acknowledged selection confirmation with no payment claim or active me
 });
 
 
+it('shows the scheme and last 4 digits on the confirmation screen when they are known', async () => {
+  await renderScreen({ selectionStatus: 'confirmed', confirmedCard: { scheme: 'MASTERCARD', last4: '0275' } });
+  expect(byId('selection-status-card').map(node => node.props.children)).toEqual(['MASTERCARD •••• 0275']);
+  expect(JSON.stringify(tree.toJSON())).not.toMatch(/\d{12,}/);
+});
+
+it('shows no card line on the confirmation screen when the card is unknown', async () => {
+  await renderScreen({ selectionStatus: 'confirmed' });
+  expect(byId('selection-status-confirmed')).toHaveLength(1);
+  expect(byId('selection-status-card')).toHaveLength(0);
+});
+
 it('animates acknowledged confirmation only after reduced-motion readiness allows it', async () => {
   AccessibilityInfo.isReduceMotionEnabled.mockResolvedValue(false);
   Animated.timing.mockClear();
