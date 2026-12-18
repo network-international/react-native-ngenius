@@ -3,6 +3,8 @@
 
 #import <React/RCTLog.h>
 #import <React/RCTRootView.h>
+#import <React/RCTComponentData.h>
+#import <React/RCTViewManager.h>
 
 #define TIMEOUT_SECONDS 600
 #define TEXT_TO_LOOK_FOR @"Welcome to React"
@@ -83,6 +85,47 @@ static NSString *cardTestListKey;
 @end
 
 @implementation SimpleIntegrationTests
+
+- (void)testWalletPressEventDoesNotConflictWithReactNative
+{
+  Class managerClass = NSClassFromString(@"NIWalletButtonManager");
+  XCTAssertNotNil(managerClass);
+  if (!managerClass) return;
+
+  RCTComponentData *base = [[RCTComponentData alloc] initWithManagerClass:RCTViewManager.class
+                                                                 bridge:nil eventDispatcher:nil];
+  RCTComponentData *wallet = [[RCTComponentData alloc] initWithManagerClass:managerClass
+                                                                   bridge:nil eventDispatcher:nil];
+  NSDictionary *baseConfig = base.viewConfig;
+  NSDictionary *walletConfig = wallet.viewConfig;
+  NSMutableSet *conflicts = [NSMutableSet setWithArray:walletConfig[@"directEvents"]];
+  [conflicts intersectSet:[NSSet setWithArray:baseConfig[@"bubblingEvents"]]];
+
+  XCTAssertEqual(conflicts.count, 0, @"Wallet direct events conflict with React Native bubbling events: %@", conflicts);
+  XCTAssertTrue([walletConfig[@"bubblingEvents"] containsObject:@"topPress"],
+                @"The native onPress callback must preserve React Native's bubbling contract.");
+}
+
+- (void)testWalletPressOnlyCallsBackWhileEnabled
+{
+  Class managerClass = NSClassFromString(@"NIWalletButtonManager");
+  XCTAssertNotNil(managerClass);
+  if (!managerClass) return;
+
+  RCTViewManager *manager = [managerClass new];
+  UIControl *button = (UIControl *)[manager view];
+  __block NSUInteger presses = 0;
+  [button setValue:[^(NSDictionary *event) { presses += 1; } copy] forKey:@"onPress"];
+
+  [button sendActionsForControlEvents:UIControlEventTouchUpInside];
+  XCTAssertEqual(presses, 0);
+  [button setValue:@NO forKey:@"disabled"];
+  [button sendActionsForControlEvents:UIControlEventTouchUpInside];
+  XCTAssertEqual(presses, 1);
+  [button setValue:@YES forKey:@"disabled"];
+  [button sendActionsForControlEvents:UIControlEventTouchUpInside];
+  XCTAssertEqual(presses, 1);
+}
 
 - (BOOL)findSubviewInView:(UIView *)view matching:(BOOL (^)(UIView *view))test
 {

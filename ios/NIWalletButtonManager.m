@@ -5,7 +5,7 @@
 // Presentation only. The event returns to the existing RN selection handler;
 // payment configuration, capability checks and wallet launch stay with NiSdk.
 @interface NIWalletButton : PKPaymentButton
-@property (nonatomic, copy) RCTDirectEventBlock onPress;
+@property (nonatomic, copy) RCTBubblingEventBlock onPress;
 @property (nonatomic, assign, getter=isDisabled) BOOL disabled;
 @end
 
@@ -46,7 +46,8 @@
 @implementation NIWalletButtonManager
 
 RCT_EXPORT_MODULE(NIWalletButton)
-RCT_EXPORT_VIEW_PROPERTY(onPress, RCTDirectEventBlock)
+// React Native's generic press event already uses the bubbling contract.
+RCT_EXPORT_VIEW_PROPERTY(onPress, RCTBubblingEventBlock)
 RCT_EXPORT_VIEW_PROPERTY(disabled, BOOL)
 
 + (BOOL)requiresMainQueueSetup
