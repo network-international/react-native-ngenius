@@ -1,7 +1,11 @@
 package com.simpleintegration;
 
 import android.app.Application;
+import android.content.BroadcastReceiver;
 import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.os.Build;
 import com.facebook.react.PackageList;
 import com.facebook.react.ReactApplication;
 import com.facebook.react.ReactInstanceManager;
@@ -39,6 +43,20 @@ public class MainApplication extends Application implements ReactApplication {
 
   private final ReactNativeHost mNewArchitectureNativeHost =
       new MainApplicationReactNativeHost(this);
+
+  @Override
+  public Intent registerReceiver(BroadcastReceiver receiver, IntentFilter filter) {
+    // RN 0.70's Debug reload receiver predates Android 14's required export flags.
+    // It accepts developer-tool broadcasts, as in newer RN versions. Keep this
+    // compatibility handling limited to that single Debug action.
+    if (BuildConfig.DEBUG && Build.VERSION.SDK_INT >= 34
+        && getApplicationInfo().targetSdkVersion >= 34
+        && receiver != null && filter != null && filter.countActions() == 1
+        && filter.hasAction(getPackageName() + ".RELOAD_APP_ACTION")) {
+      return super.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED);
+    }
+    return super.registerReceiver(receiver, filter);
+  }
 
   @Override
   public ReactNativeHost getReactNativeHost() {
