@@ -27,7 +27,7 @@ Existing PayPage MCP retrieves currencies and quotes through Forex APIs. The tok
 
 ## UAT check after specification v29
 
-The active Anzhelika UAT environment returned HTTP 200 for both credential refreshes, 201 for Create Session, and 200 for Get Session. Get Session returned `advisedTokens: []`, `paymentMethods: {}`, and the requested AUTH order amount/summary. A PUT to the new route with a UUID outside that empty session and the session currency returned the expected HTTP 400 `tokenNotInSession`. No token was selected and no merchant Pay was submitted. The normal Postman request was restored after this negative check.
+The configured UAT environment returned HTTP 200 for both credential refreshes, 201 for Create Session, and 200 for Get Session. Get Session returned `advisedTokens: []`, `paymentMethods: {}`, and the requested AUTH order amount/summary. A PUT to the new route with a UUID outside that empty session and the session currency returned the expected HTTP 400 `tokenNotInSession`. No token was selected and no merchant Pay was submitted. The normal Postman request was restored after this negative check.
 
 This confirms route availability and a session membership rejection. It does not confirm successful currency persistence. The outlet still requires usable payment configuration and an eligible session token. No session Add Wallet or MCP lookup/quote contract was added in specification v29.
 
