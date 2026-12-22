@@ -43,6 +43,8 @@ export interface ApplePayConfig {
   countryCode: string;
   /** Label shown on the Apple Pay sheet. Defaults to `"Total"`. */
   merchantName?: string;
+  /** When `false`, clears shipping contact fields (no Ship to / email / phone). Default `true`. */
+  requireShippingAddress?: boolean;
 }
 
 export interface GooglePayConfig {

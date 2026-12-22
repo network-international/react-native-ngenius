@@ -64,6 +64,8 @@ const makeApplePayPayment = async () => {
         merchantIdentifier: '', // Merchant ID created in Apple's portal
         countryCode: '', // Country code of the order Eg, AE
         merchantName: '', // name of the merchant to be shown in Apple Pay button
+        requireShippingAddress: false,
+
       });
     } catch (err) {
       console.log({ err });

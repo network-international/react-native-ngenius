@@ -3,7 +3,7 @@ import { NativeModules, Platform } from 'react-native';
 
 const { NiSdk } = NativeModules;
 
-export const SDK_VERSION = '3.2.9';
+export const SDK_VERSION = '3.2.10-rc.1';
 
 // Helper function to get device info for User-Agent
 let deviceInfoCache = null;
@@ -119,6 +119,8 @@ const initiateSamsungPay = (order, merchantName, serviceId) => {
  * @typedef {Object} applePayConfig
  * @property {string} merchantIdentifier
  * @property {string} countryCode
+ * @property {string} [merchantName]
+ * @property {boolean} [requireShippingAddress=true]
  * */
 
 /**

@@ -2,6 +2,12 @@
 
 All notable changes to `@network-international/react-native-ngenius` are documented in this file.
 
+## [3.2.10-rc.1] - 2026-12-22
+
+### Added
+- **Apple Pay:** optional `requireShippingAddress` on `ApplePayConfig` (default `true`).
+  Set `false` to clear shipping contact fields (`requiredShippingContactFields` empty).
+
 ## [3.2.9] - 2026-11-02
 
 ### Upgrade notes
@@ -228,6 +234,7 @@ Fixes the broken Android build shipped in 3.1.0.
 
 Previous published release.
 
+[3.2.10-rc.1]: https://github.com/network-international/react-native-ngenius/releases/tag/3.2.10-rc.1
 [3.2.9]: https://github.com/network-international/react-native-ngenius/releases/tag/3.2.9
 [3.2.8]: https://github.com/network-international/react-native-ngenius/releases/tag/3.2.8
 [3.2.7]: https://github.com/network-international/react-native-ngenius/releases/tag/3.2.7

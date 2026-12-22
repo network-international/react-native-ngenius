@@ -73,7 +73,15 @@ RCT_EXPORT_METHOD(initiateApplePay:(NSDictionary *)orderResponse applePayConfig:
         applePayRequest.merchantIdentifier = applePayConfig[@"merchantIdentifier"];
         applePayRequest.countryCode = applePayConfig[@"countryCode"];
         applePayRequest.currencyCode = applePayConfig[@"currencyCode"];
-        applePayRequest.requiredShippingContactFields = [[NSSet alloc] initWithObjects: PKContactFieldPostalAddress, PKContactFieldEmailAddress, PKContactFieldPhoneNumber, nil];
+        BOOL requireShippingAddress = YES;
+        if (applePayConfig[@"requireShippingAddress"] != nil) {
+            requireShippingAddress = [applePayConfig[@"requireShippingAddress"] boolValue];
+        }
+        if (requireShippingAddress) {
+            applePayRequest.requiredShippingContactFields = [[NSSet alloc] initWithObjects: PKContactFieldPostalAddress, PKContactFieldEmailAddress, PKContactFieldPhoneNumber, nil];
+        } else {
+            applePayRequest.requiredShippingContactFields = [NSSet set];
+        }
         applePayRequest.merchantCapabilities = PKMerchantCapabilityDebit | PKMerchantCapabilityCredit | PKMerchantCapability3DS;
         applePayRequest.requiredBillingContactFields = [[NSSet alloc] initWithObjects: PKContactFieldPostalAddress, PKContactFieldName, nil];
         
