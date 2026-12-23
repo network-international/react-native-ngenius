@@ -1,0 +1,69 @@
+/* 
+  Localizable.strings
+  NISdk
+
+  Created by Johnny Peter on 06/09/19.
+  Copyright © 2019 Network International. All rights reserved.
+*/
+
+"Expires" = "تاريخ الانتهاء شهر/سنة";
+"MM" = "شهر";
+"YY" = "عام";
+"Number" = "رقم";
+"Card Number" = "رقم البطاقة";
+"Cardholder Name" = "اسم حامل البطاقة";
+"Name" = "اسم";
+"CVV" = "رقم التحقق";
+"Secure Code" = "رقم التحقق";
+"Pay" = "ادفع الآن";
+"Make Payment" = "الدفع";
+"Processing Payment" = "جاري التحميل";
+"Pay Button Title" = "إدفع %@";
+"Invalid pan number" = "رقم البطاقة غير صحيح";
+"Invalid card provider" = "مصدر البطاقة غير مسموح";
+"Invalid expiry date" = "تاريخ الصلاحية منتهي";
+"Invalid CVV Field" = "حقل رقم التحقق غير صحيح";
+"Invalid card holder name" = "اسم حامل البطاقة غير صحيح";
+"All fields are mandatory" = "كل الحقول مطلوبة";
+"Cancel" = "إلغاء";
+"Next" = "التالي";
+"Previous" = "السابق";
+"Authenticating Payment" = "التحقق من الدفع";
+"Authenticating using 3DS" = "التحقق من الدفع";
+"Cancel Payment Title" = "إلغاء الدفع";
+"Cancel Payment Message" = "هل أنت متأكد أنك تريد إلغاء الدفع؟";
+"Cancel Alert" = "لا";
+"Cancel Confirm" = "نعم، ألغِ";
+"Yes" = "نعم";
+"Visa Instalment Eligible" = "مؤهلة للتقسيط";
+"Visa Monthly Instalment" = "%@ القسط الشهري";
+"Visa Bi Monthly Instalment" = "%@ القسط كل شهرين";
+"Visa Weekly Instalment" = "%@ القسط الأسبوعي";
+"Visa Bi Weekly Instalment" = "%@ القسط كل أسبوعين";
+
+"Visa Monthly Rate" = "%% %@ :السعر الشهري:";
+"Visa Bi Monthly Rate" = "%% %@ :السعر كل شهرين:";
+"Visa Weekly Rate" = "%% %@ :السعر الأسبوعي";
+"Visa Bi Weekly Rate" = "%% %@ :السعر كل أسبوعين";
+
+"Visa Processing Fee" = "%@ رسوم المعالجة";
+"Visa Terms And Conditions" = "البنود والشروط";
+"Visa Read Less" = "اقرأ أقل";
+"Visa Read More" = "اقرأ المزيد";
+"Visa Pay In Instalment" = "%@ الدفع بمقدار";
+"Visa Pay In Full" = "الدفع بالكامل";
+
+"Patial Auth Title" = "تأكيد العميل";
+"Partial Auth Message With Org" = "تمت الموافقة من قبل البنك %@ على %@ بدلاً من المبلغ الكامل لـ %@";
+"Partial Auth Message" = "تمت الموافقة من قبل البنك على %@ بدلاً من المبلغ الكامل لـ %@";
+"Partial Auth Message Question" = "هل ترغب في المضي قدما مع المبلغ المخفض؟";
+  
+"aani_paying_amount" = "جارٍ دفع %@";
+"aani_tap_notification" = "اضغط على الإشعار الذي تلقيته في التطبيق لإكمال عملية الدفع.";
+"aani_note_do_not_close" = "ملاحظة: يرجى عدم إغلاق التطبيق أثناء تشغيل المؤقت.";
+"aani" = "AANI";
+"aani_mobile_number" = "رقم الجوال";
+"aani_emirates_id" = "الهوية الإماراتية";
+"aani_passport_id" = "رقم جواز السفر";
+"aani_email_id" = "البريد الإلكتروني";
+"aani_alias_type" = "نوع الاسم المستعار";

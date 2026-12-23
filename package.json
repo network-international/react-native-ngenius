@@ -1,7 +1,7 @@
 {
   "name": "@network-international/react-native-ngenius",
   "title": "React Native NGenius Sdk",
-  "version": "3.2.10-rc.1",
+  "version": "3.2.10-rc.2",
   "description": "Network Internation Payment SDK for React-Native",
   "main": "index.js",
   "types": "index.d.ts",
@@ -14,7 +14,8 @@
     "index.js",
     "index.d.ts",
     "ios",
-    "react-native-ni-sdk.podspec"
+    "react-native-ni-sdk.podspec",
+    "native-ios"
   ],
   "publishConfig": {
     "access": "public"

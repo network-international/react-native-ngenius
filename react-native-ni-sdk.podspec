@@ -19,5 +19,5 @@ Pod::Spec.new do |s|
   s.requires_arc = true
 
   s.dependency "React"
-  s.dependency "NISdk", "6.1.6"
+  s.dependency "NISdk", "6.1.7-rc.1"
 end
