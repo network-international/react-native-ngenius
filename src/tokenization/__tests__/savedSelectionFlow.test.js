@@ -1397,8 +1397,8 @@ const timeoutErrors = [
   { status: 408 },
   { status: 504 },
 ];
-// Manual dismissal keeps the legacy onCancel UI event. The terminal merchant
-// outcome must remain the single 408 result, never a later cancellation/499.
+// Terminal session failures close locally. Later dismissal must not emit a
+// cancellation or replace the merchant's error outcome.
 it.each(timeoutErrors)('closes once on initialization timeout without returning a session ID (%j)', async error => {
   const client = defaultClient();
   client.getSession.mockRejectedValue({ ...error, message: 'private response' });
@@ -1413,11 +1413,12 @@ it.each(timeoutErrors)('closes once on initialization timeout without returning 
   expect(props.onCancel).not.toHaveBeenCalled();
 });
 
-it.each(timeoutErrors)('makes a refresh timeout terminal with disabled actions and no retry (%j)', async error => {
+it.each(timeoutErrors)('closes once on a refresh timeout without retrying (%j)', async error => {
   const client = defaultClient();
   await open({ tokenizationClient: client });
   client.getSession.mockRejectedValueOnce({ ...error, message: 'private response' });
   await act(async () => { screen().onRetrySavedTokens(); await flush(); });
+  expect(modal().visible).toBe(false);
   expect(screen().loadError).toMatch(/couldn't confirm the result in time/i);
   expect(screen().actionsDisabled).toBe(true);
   expect(screen().canRetryLoad).toBe(false);
@@ -1434,15 +1435,15 @@ it.each(timeoutErrors)('makes a refresh timeout terminal with disabled actions a
   act(() => { screen().onCancel('swipe'); screen().onCancel('cancel'); });
   await update({ visible: false });
   expect(props.onResult).toHaveBeenCalledTimes(1);
-  expect(props.onCancel).toHaveBeenCalledTimes(1);
+  expect(props.onCancel).not.toHaveBeenCalled();
 });
 
-it.each(timeoutErrors)('makes a selected-token timeout terminal without confirming, retrying, or cancelling the result (%j)', async error => {
+it.each(timeoutErrors)('closes once on a selected-token timeout without confirming or retrying (%j)', async error => {
   const client = defaultClient();
   client.selectToken.mockRejectedValue({ ...error, message: 'private response' });
   await open({ tokenizationClient: client });
   await confirm();
-  expect(modal().visible).toBe(true);
+  expect(modal().visible).toBe(false);
   expect(screen().selectionStatus).toBe('failed');
   expect(screen().selectionError).toMatch(/couldn't confirm the result in time/i);
   expect(screen().actionsDisabled).toBe(true);
@@ -1461,10 +1462,10 @@ it.each(timeoutErrors)('makes a selected-token timeout terminal without confirmi
   act(() => { screen().onCancel('swipe'); screen().onCancel('cancel'); });
   await update({ visible: false });
   expect(props.onResult).toHaveBeenCalledTimes(1);
-  expect(props.onCancel).toHaveBeenCalledTimes(1);
+  expect(props.onCancel).not.toHaveBeenCalled();
 });
 
-it.each(timeoutErrors)('keeps a native Add timeout fatal without selecting a token or overwriting it on dismissal (%j)', async error => {
+it.each(timeoutErrors)('closes once on a native Add timeout without selecting a token (%j)', async error => {
   startNativeCardTokenization.mockReturnValue({
     promise: Promise.resolve({ state: 'FAILED', result: { ...error, status: error.status || 'FAILED', message: 'private response' } }),
     cancel: jest.fn(),
@@ -1472,6 +1473,7 @@ it.each(timeoutErrors)('keeps a native Add timeout fatal without selecting a tok
   const client = defaultClient();
   await open({ tokenizationClient: client });
   await act(async () => { screen().onSelectMethod('CARD'); await flush(); });
+  expect(modal().visible).toBe(false);
   expect(screen().status).toBe('FAILED');
   expect(screen().errorMessage).toMatch(/couldn't confirm the result in time/i);
   expect(screen().actionsDisabled).toBe(true);
@@ -1479,6 +1481,7 @@ it.each(timeoutErrors)('keeps a native Add timeout fatal without selecting a tok
   expect(client.selectToken).not.toHaveBeenCalled();
   expect(props.onSelectionComplete).not.toHaveBeenCalled();
   expect(props.onResult).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 408, sessionID: 'session-1' }));
+  expect(props.onError).toHaveBeenCalledTimes(1);
   await act(async () => { screen().onSelectMethod('CARD'); screen().onRetrySavedTokens(); await flush(); });
   await confirm();
   expect(startNativeCardTokenization).toHaveBeenCalledTimes(1);
@@ -1487,7 +1490,7 @@ it.each(timeoutErrors)('keeps a native Add timeout fatal without selecting a tok
   act(() => { screen().onCancel('swipe'); screen().onCancel('cancel'); });
   await update({ visible: false });
   expect(props.onResult).toHaveBeenCalledTimes(1);
-  expect(props.onCancel).toHaveBeenCalledTimes(1);
+  expect(props.onCancel).not.toHaveBeenCalled();
 });
 
 it.each(['READY', 'FAILED'])('keeps the iOS chooser presented when the native card form returns %s', async state => {
@@ -1512,13 +1515,14 @@ it.each(['READY', 'FAILED'])('keeps the iOS chooser presented when the native ca
   }
 });
 
-it('maps an expired native Card credential to 402 and preserves that outcome on dismissal', async () => {
+it('closes on an expired native Card credential and preserves the 402 outcome on dismissal', async () => {
   startNativeCardTokenization.mockReturnValue({
     promise: Promise.resolve({ state: 'FAILED', result: { status: 'FAILED', httpStatus: 401 } }),
     cancel: jest.fn(),
   });
   await open();
   await act(async () => { screen().onSelectMethod('CARD'); await flush(); });
+  expect(modal().visible).toBe(false);
   expect(screen().errorMessage).toMatch(/expired/i);
   expect(screen().actionsDisabled).toBe(true);
   expect(props.onResult).toHaveBeenCalledWith({
@@ -1526,6 +1530,90 @@ it('maps an expired native Card credential to 402 and preserves that outcome on 
   });
   act(() => screen().onCancel('swipe'));
   expect(props.onResult).toHaveBeenCalledTimes(1);
+  expect(props.onError).toHaveBeenCalledTimes(1);
+  expect(props.onCancel).not.toHaveBeenCalled();
+});
+
+describe.each(['ios', 'android'])('terminal session errors after initialization on %s', platform => {
+  it.each([
+    ['refresh', { status: 401 }, 402],
+    ['refresh', { status: 410 }, 402],
+    ['refresh', { status: 404 }, 404],
+    ['refresh', { code: 'REQUEST_TIMEOUT' }, 408],
+    ['select', { status: 401 }, 402],
+    ['select', { status: 410 }, 402],
+    ['select', { status: 403 }, 403],
+    ['select', { status: 504 }, 408],
+    ['add', { httpStatus: 401 }, 402],
+    ['add', { code: 'ACCESS_TOKEN_UNAVAILABLE' }, 402],
+    ['add', { httpStatus: 404 }, 404],
+    ['add', { httpStatus: 408 }, 408],
+  ])('closes after %s rejects %j and reports only status %s', async (stage, error, statusCode) => {
+    const { Platform } = require('react-native');
+    const previousPlatform = Platform.OS;
+    Platform.OS = platform;
+    try {
+      const client = defaultClient();
+      await open({ tokenizationClient: client });
+      expect(modal().visible).toBe(true);
+      if (stage === 'refresh') {
+        client.getSession.mockRejectedValueOnce(error);
+        await act(async () => { screen().onRetrySavedTokens(); await flush(); });
+      } else if (stage === 'select') {
+        client.selectToken.mockRejectedValueOnce(error);
+        await confirm();
+      } else {
+        startNativeCardTokenization.mockReturnValue({
+          promise: Promise.resolve({ state: 'FAILED', result: error }), cancel: jest.fn(),
+        });
+        await act(async () => { screen().onSelectMethod('CARD'); await flush(); });
+        expect(props.onError).toHaveBeenCalledTimes(1);
+      }
+      expect(modal().visible).toBe(false);
+      expect(props.onResult).toHaveBeenCalledTimes(1);
+      expect(props.onResult).toHaveBeenCalledWith(expect.objectContaining({ statusCode, sessionID: 'session-1' }));
+      expect(props.onSelectionComplete).not.toHaveBeenCalled();
+      act(() => { screen().onCancel('cancel'); screen().onCancel('swipe'); });
+      await update({ visible: false });
+      expect(props.onResult).toHaveBeenCalledTimes(1);
+      expect(props.onCancel).not.toHaveBeenCalled();
+    } finally {
+      Platform.OS = previousPlatform;
+    }
+  });
+
+  it('opens a fresh session after terminal expiry without reusing closed-session handlers', async () => {
+    const { Platform } = require('react-native');
+    const previousPlatform = Platform.OS;
+    Platform.OS = platform;
+    try {
+      const client = defaultClient();
+      client.selectToken.mockRejectedValueOnce({ status: 410 });
+      await open({ tokenizationClient: client });
+      const previousScreen = screen();
+      await confirm();
+      expect(modal().visible).toBe(false);
+      expect(props.onResult).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 402 }));
+
+      await update({ sessionRef: 'session-2' });
+      expect(modal().visible).toBe(true);
+      await act(async () => {
+        previousScreen.onConfirmSavedToken(card.tokenRef);
+        previousScreen.onCancel('cancel');
+        await flush();
+      });
+      expect(client.selectToken).toHaveBeenCalledTimes(1);
+      expect(props.onResult).toHaveBeenCalledTimes(1);
+      await confirm();
+      expect(modal().visible).toBe(false);
+      expect(props.onResult).toHaveBeenLastCalledWith(expect.objectContaining({ statusCode: 200, sessionID: 'session-2' }));
+      expect(props.onResult).toHaveBeenCalledTimes(2);
+      expect(props.onSelectionComplete).toHaveBeenCalledTimes(1);
+      expect(props.onCancel).not.toHaveBeenCalled();
+    } finally {
+      Platform.OS = previousPlatform;
+    }
+  });
 });
 
 it.each(['swipe', 'backdrop', 'continueShopping', 'cancel'])('reports %s once when the shopper leaves', async reason => {

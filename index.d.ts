@@ -278,7 +278,7 @@ export interface NgeniusTokenizationProps {
   googlePayConfig?: GooglePayConfig;
   onError?: (result: TokenizationResult) => void;
   onCancel?: () => void;
-  /** Merchant outcome. Recoverable errors are reported while the SDK remains open. */
+  /** Merchant outcome. Terminal session errors close the SDK; recoverable errors keep it open. */
   onResult?: (result: TokenizationPaymentResult) => void;
   /** Emitted after confirmed selection and local closing, with the session reference for merchant payment. */
   onSelectionComplete?: (result: TokenizationSelectionCompletion) => void;

@@ -16,11 +16,11 @@ Create Session `tokenUsageType` defaults to `PERMANENT` and accepts `ONCE_OFF` f
 
 ## Request failures and timeouts
 
-Initialization failures close the SDK and return an error to the merchant. They do not show a retry screen or an order amount. Unavailable new methods and failed tokens are omitted; tokens still awaiting verification remain visible but disabled.
+Initialization failures close the SDK and return an error to the merchant. They do not show a retry screen or an order amount. After initialization, terminal session errors also close the SDK and return one `onResult` error: expired credentials/session map to `402`, unavailable outlet/session to `403` or `404`, and timeouts to `408`. These failures end the local session so stale handlers and late responses cannot resume it or replace the error with a success/cancellation result. Recoverable request failures keep the SDK open for recovery. Unavailable new methods and failed tokens are omitted; tokens still awaiting verification remain visible but disabled.
 
 The built-in JS client applies one internal 30-second deadline to credentials, transport and response reading. Abort is best effort; late responses cannot change the result or trigger a late request after credential timeout. Native Card credential preparation is also bounded, separately from native HTTP connect/read limits. The wallet adapter request is bounded after native capture; the shopper's interaction with the native wallet is not timed as an HTTP request.
 
-Timeouts, including HTTP 408/504, become `REQUEST_TIMEOUT`. The merchant result is `408`, without a session reference when initialization never succeeded. After initialization the SDK displays a localized timeout message and disables further actions. It does not automatically retry Add/Select or infer failure/success from a lost response. The merchant should inspect the session before restarting checkout. A later close cannot overwrite this terminal result with `499`.
+Timeouts, including HTTP 408/504, become `REQUEST_TIMEOUT`. The merchant result is `408`, without a session reference when initialization never succeeded. A timeout closes the SDK during initialization, session refresh, Add or Select. It does not automatically retry Add/Select or infer failure/success from a lost response. The merchant should inspect the session before restarting checkout with a fresh session. A later close cannot overwrite this terminal result with `499`, and an error-driven close does not emit a shopper `onCancel` event.
 
 ## Consent data
 

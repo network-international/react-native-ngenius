@@ -158,6 +158,11 @@ const NgeniusTokenization = ({
     return true;
   }, []);
 
+  const closeFailedJourney = useCallback(() => {
+    sessionRef.current.close();
+    setSelectionClosed(true);
+  }, []);
+
   const reportSelectionComplete = useCallback((reference, card, tokenType) => {
     const result = paymentSuccess(reference, card, tokenType);
     const completion = {
@@ -301,8 +306,7 @@ const NgeniusTokenization = ({
         stage: initializing ? 'initialize' : 'refresh', error, sessionID: journey.sessionRef,
       });
       if (initializing) {
-        sessionRef.current.close();
-        setSelectionClosed(true);
+        closeFailedJourney();
         reportResult(failure.result, true);
         return;
       }
@@ -311,6 +315,7 @@ const NgeniusTokenization = ({
       setSelectedTokenRef(null);
       setLoadFailure(failure);
       setActionsDisabled(!failure.retryable);
+      if (!failure.retryable) closeFailedJourney();
       reportResult(failure.result, !failure.retryable);
     };
     if (terminalOutcomeRef.current) return undefined;
@@ -348,7 +353,7 @@ const NgeniusTokenization = ({
     return () => {
       cancelled = true;
     };
-  }, [visible, outletRef, tokenizationSessionRef, refreshNonce, reportResult]);
+  }, [visible, outletRef, tokenizationSessionRef, refreshNonce, closeFailedJourney, reportResult]);
 
   useEffect(() => {
     if (!visible) {
@@ -483,15 +488,22 @@ const NgeniusTokenization = ({
     setErrorMessage(stage === 'add' ? message : undefined);
     setSelectionError(stage === 'select' ? message : undefined);
     restoreRnModal();
-    reportResult(failure.result, !failure.retryable);
+    let notifyLegacyError;
     if (stage === 'add') {
       const code = legacyResult?.code;
       const safeError = { code, message: code === 'ORDER_NOT_FOUND' ? 'Order not found' : failure.result.message };
       const payload = apiErrorResult({ method, error: safeError });
       if (legacyResult?.status === 'AWAIT_3DS') payload.status = 'AWAIT_3DS';
-      sessionRef.current.emitError(onErrorRef.current, payload);
+      // Reserve the legacy notification while the session is active, then
+      // deliver it after closing and reporting the merchant result.
+      sessionRef.current.emitError(payload => {
+        notifyLegacyError = () => onErrorRef.current?.(payload);
+      }, payload);
     }
-  }, [language, reportResult, restoreRnModal, tokenizationSessionRef]);
+    if (!failure.retryable) closeFailedJourney();
+    reportResult(failure.result, !failure.retryable);
+    notifyLegacyError?.();
+  }, [language, closeFailedJourney, reportResult, restoreRnModal, tokenizationSessionRef]);
 
   const persistSelection = useCallback(async (tokenRef, { alreadySelected = false, token: addedToken } = {}) => {
     if (!isCurrentJourney() || selectionAttemptRef.current) return;
