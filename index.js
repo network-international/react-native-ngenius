@@ -210,6 +210,17 @@ const isApplePaySupported = () => {
  * @param {googlePayConfig} googlePayConfig - config for Google Pay
  * */
 
+// ISO 4217 minor-unit exponents that differ from the common 2 decimal places.
+const ZERO_DECIMAL_CURRENCIES = ['BIF', 'CLP', 'DJF', 'GNF', 'ISK', 'JPY', 'KMF', 'KRW', 'PYG', 'RWF', 'UGX', 'VND', 'VUV', 'XAF', 'XOF', 'XPF'];
+const THREE_DECIMAL_CURRENCIES = ['BHD', 'IQD', 'JOD', 'KWD', 'LYD', 'OMR', 'TND'];
+
+const getMinorUnitExponent = (currencyCode) => {
+  const code = String(currencyCode || '').toUpperCase();
+  if (ZERO_DECIMAL_CURRENCIES.includes(code)) return 0;
+  if (THREE_DECIMAL_CURRENCIES.includes(code)) return 3;
+  return 2;
+};
+
 const initiateGooglePay = (order, googlePayConfig) => {
   return new Promise((resolve, reject) => {
     if (Platform.OS === 'android') {
@@ -244,8 +255,9 @@ const initiateGooglePay = (order, googlePayConfig) => {
 
       // Use formattedValue from order response (as per paypage-app pattern)
       // formattedValue is already correctly formatted for the currency (handles 2, 3, or 0 decimal places)
-      // If formattedValue is not available, fallback to dividing by 100 and formatting to 2 decimals
-      const amount = order.amount.formattedValue || (order.amount.value / 100).toFixed(2);
+      // If formattedValue is not available, convert minor units using the currency's ISO 4217 exponent
+      const exponent = getMinorUnitExponent(order.amount.currencyCode);
+      const amount = order.amount.formattedValue || (order.amount.value / Math.pow(10, exponent)).toFixed(exponent);
       
       const orderDetails = {
         amount: amount,
