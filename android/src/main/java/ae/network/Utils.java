@@ -91,7 +91,7 @@ public class Utils {
         ReadableArray walletsArray = orderMap.getMap("paymentMethods").getArray("wallet");
         List<String> wallets = new ArrayList<>();
         for (int i = 0; i < walletsArray.size(); i++) {
-            cards.add(walletsArray.getString(i));
+            wallets.add(walletsArray.getString(i));
         }
         paymentMethods.setWallet(wallets.toArray(new String[0]));
 
