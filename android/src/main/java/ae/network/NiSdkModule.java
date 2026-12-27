@@ -195,9 +195,15 @@ public class NiSdkModule extends ReactContextBaseJavaModule implements SamsungPa
 
     @ReactMethod
     public void executeThreeDSTwo(ReadableMap paymentResponseMap, Callback executeThreeDSTwoCallback) {
+        PaymentResponse paymentResponse;
+        try {
+            paymentResponse = Utils.buildPaymentResponseFromReadableMap(paymentResponseMap);
+        } catch (IllegalArgumentException e) {
+            executeThreeDSTwoCallback.invoke("Failed", e.getMessage());
+            return;
+        }
         this.executeThreeDSTwoCallback = executeThreeDSTwoCallback;
         PaymentClient paymentClient = new PaymentClient(Objects.requireNonNull(this.getCurrentActivity()), "");
-        PaymentResponse paymentResponse = Utils.buildPaymentResponseFromReadableMap(paymentResponseMap);
         paymentClient.executeThreeDS(paymentResponse, EXECUTE_THREE_DS_TWO_ACTIVITY_REQUEST_CODE);
     }
 

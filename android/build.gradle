@@ -92,6 +92,9 @@ dependencies {
     implementation 'com.google.android.gms:play-services-wallet:19.4.0'
 
     implementation 'com.google.code.gson:gson:2.8.6'
+
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.robolectric:robolectric:4.11.1'
 }
 
 def configureReactNativePom(def pom) {
