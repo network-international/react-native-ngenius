@@ -1,12 +1,18 @@
 package ae.network;
 
 import android.app.Activity;
+import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
+import android.util.Log;
 
 import com.facebook.react.bridge.ActivityEventListener;
 import com.facebook.react.bridge.BaseActivityEventListener;
+import com.facebook.react.bridge.LifecycleEventListener;
 import com.facebook.react.bridge.ReactApplicationContext;
 import com.facebook.react.bridge.ReactContextBaseJavaModule;
 import com.facebook.react.bridge.ReactMethod;
@@ -14,6 +20,8 @@ import com.facebook.react.bridge.Callback;
 import com.facebook.react.bridge.ReadableMap;
 import com.facebook.react.bridge.WritableMap;
 import com.facebook.react.bridge.Arguments;
+import com.facebook.react.bridge.UiThreadUtil;
+import com.facebook.react.common.LifecycleState;
 
 import org.jetbrains.annotations.NotNull;
 
@@ -42,49 +50,55 @@ import payment.sdk.android.cardpayment.CardPaymentRequest;
 import payment.sdk.android.core.PaymentResponse;
 import payment.sdk.android.samsungpay.SamsungPayResponse;
 
-public class NiSdkModule extends ReactContextBaseJavaModule implements SamsungPayResponse {
+public class NiSdkModule extends ReactContextBaseJavaModule {
+
+    private static final String TAG = "NiSdk";
+
+    // PaymentClient.executeThreeDS exchanges an auth code before it opens the 3DS page and only
+    // prints an error if that fails, so nothing is ever reported back. Its HTTP client normally
+    // gives up after 30s to connect and 30s to read, but has no overall limit, so an answer can
+    // still arrive after this delay. ThreeDSHost keeps the page of such an attempt closed.
+    static final long THREE_DS_LAUNCH_TIMEOUT_MS = 90_000;
 
     private final ReactApplicationContext reactContext;
-    private final int CARD_ACTIVITY_REQUEST_CODE = 00765;
-    private final int EXECUTE_THREE_DS_TWO_ACTIVITY_REQUEST_CODE = 00654;
-    private final int GOOGLE_PAY_REQUEST_CODE = 888;
-    private Callback cardPayResponseCallback;
-    private Callback samsungPayResponseCallback;
-    private Callback executeThreeDSTwoCallback;
-    private Callback isSamsungPayEnabledCallback;
-    private Callback googlePayResponseCallback;
+    final PaymentSlot paymentSlot = new PaymentSlot();
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private PaymentsClient paymentsClient;
 
     private final ActivityEventListener cardActivityEventListener = new BaseActivityEventListener() {
 
         @Override
         public void onActivityResult(Activity activity, int requestCode, int resultCode, Intent data) {
-            if ((requestCode == CARD_ACTIVITY_REQUEST_CODE && cardPayResponseCallback != null) ||
-                    (requestCode == EXECUTE_THREE_DS_TWO_ACTIVITY_REQUEST_CODE && executeThreeDSTwoCallback != null)) {
-                Callback cb = requestCode == CARD_ACTIVITY_REQUEST_CODE ? cardPayResponseCallback : executeThreeDSTwoCallback;
+            PaymentSlot.Attempt attempt = paymentSlot.findByRequestCode(requestCode);
+            if (attempt == null) {
+                return;
+            }
+            if (attempt.type == PaymentSlot.Type.CARD || attempt.type == PaymentSlot.Type.THREE_DS_TWO) {
                 // This is the card payment intent
-                if (resultCode == Activity.RESULT_OK) {
+                if (resultCode == Activity.RESULT_OK && data != null) {
                     CardPaymentData cardPaymentData = CardPaymentData.getFromIntent(data);
                     switch (cardPaymentData.getCode()) {
                         case CardPaymentData.STATUS_PAYMENT_AUTHORIZED:
                         case CardPaymentData.STATUS_PAYMENT_PURCHASED:
                         case CardPaymentData.STATUS_PAYMENT_CAPTURED:
                             // Payment succeeded
-                            cb.invoke("Success");
+                            attempt.settle("Success");
                             break;
                         case CardPaymentData.STATUS_PAYMENT_FAILED:
                         case CardPaymentData.STATUS_GENERIC_ERROR:
                         default:
                             // Unknown error
-                            cb.invoke("Failed");
+                            attempt.settle("Failed");
                             break;
                     }
                 } else if (resultCode == Activity.RESULT_CANCELED) {
                     // User aborted
-                    cb.invoke("Aborted");
+                    attempt.settle("Aborted");
+                } else {
+                    // The page closed without a recognised result
+                    attempt.settle("Failed");
                 }
-            } else if (requestCode == GOOGLE_PAY_REQUEST_CODE && googlePayResponseCallback != null) {
-                Callback cb = googlePayResponseCallback;
+            } else if (attempt.type == PaymentSlot.Type.GOOGLE_PAY) {
                 switch (resultCode) {
                     case Activity.RESULT_OK:
                         if (data != null) {
@@ -97,35 +111,58 @@ public class NiSdkModule extends ReactContextBaseJavaModule implements SamsungPa
                                         JSONObject paymentMethodData = paymentJson.getJSONObject("paymentMethodData");
                                         JSONObject tokenizationData = paymentMethodData.getJSONObject("tokenizationData");
                                         String token = tokenizationData.getString("token");
-                                        cb.invoke("Success", token);
+                                        attempt.settle("Success", token);
                                     } else {
-                                        cb.invoke("Failed", "Empty payment data");
+                                        attempt.settle("Failed", "Empty payment data");
                                     }
                                 } catch (JSONException e) {
-                                    cb.invoke("Failed", "Failed to parse payment data: " + e.getMessage());
+                                    attempt.settle("Failed", "Failed to parse payment data: " + e.getMessage());
                                 }
                             } else {
-                                cb.invoke("Failed", "Payment data is null");
+                                attempt.settle("Failed", "Payment data is null");
                             }
                         } else {
-                            cb.invoke("Failed", "Intent data is null");
+                            attempt.settle("Failed", "Intent data is null");
                         }
                         break;
                     case Activity.RESULT_CANCELED:
-                        cb.invoke("Aborted", "User cancelled");
+                        attempt.settle("Aborted", "User cancelled");
                         break;
                     case AutoResolveHelper.RESULT_ERROR:
                         if (data != null) {
                             com.google.android.gms.common.api.Status status = AutoResolveHelper.getStatusFromIntent(data);
-                            cb.invoke("Failed", status != null ? status.getStatusMessage() : "Unknown error");
+                            attempt.settle("Failed", status != null ? status.getStatusMessage() : "Unknown error");
                         } else {
-                            cb.invoke("Failed", "Error occurred");
+                            attempt.settle("Failed", "Error occurred");
                         }
                         break;
                     default:
-                        cb.invoke("Failed", "Unknown result code: " + resultCode);
+                        attempt.settle("Failed", "Unknown result code: " + resultCode);
                         break;
                 }
+            }
+        }
+    };
+
+    private final LifecycleEventListener hostLifecycleListener = new LifecycleEventListener() {
+
+        @Override
+        public void onHostResume() {
+            // A result is delivered before the host resumes, so this only finds unopened pages.
+            releaseIfThreeDSNeverOpened(paymentSlot.getActive());
+        }
+
+        @Override
+        public void onHostPause() {
+        }
+
+        @Override
+        public void onHostDestroy() {
+            // A host that is being recreated still receives its result; a finished one never does.
+            Activity host = getCurrentActivity();
+            PaymentSlot.Attempt attempt = paymentSlot.getActive();
+            if (attempt != null && host != null && host.isFinishing()) {
+                attempt.settle("Failed");
             }
         }
     };
@@ -134,6 +171,67 @@ public class NiSdkModule extends ReactContextBaseJavaModule implements SamsungPa
         super(reactContext);
         this.reactContext = reactContext;
         reactContext.addActivityEventListener(cardActivityEventListener);
+        reactContext.addLifecycleEventListener(hostLifecycleListener);
+    }
+
+    private interface Launcher {
+        void launch(Activity activity);
+    }
+
+    /** Launches a reserved attempt on the UI thread, settling it if the SDK cannot be started. */
+    private void launch(PaymentSlot.Attempt attempt, Launcher launcher) {
+        UiThreadUtil.runOnUiThread(() -> {
+            try {
+                launcher.launch(Objects.requireNonNull(getCurrentActivity(), "Activity is null"));
+            } catch (RuntimeException e) {
+                Log.e(TAG, "Could not start " + attempt.type + ": " + e.getClass().getSimpleName());
+                attempt.settle("Failed");
+            }
+        });
+    }
+
+    /**
+     * The activity given to the SDK for a 3DS attempt. It opens the 3DS page over the real host only
+     * while the attempt is active: a page opened later would let the shopper complete a payment that
+     * was already reported as failed. The SDK uses only the members overridden here.
+     */
+    private static final class ThreeDSHost extends Activity {
+        private final Activity host;
+        private final PaymentSlot.Attempt attempt;
+
+        ThreeDSHost(Activity host, PaymentSlot.Attempt attempt) {
+            this.host = host;
+            this.attempt = attempt;
+        }
+
+        @Override
+        public Context getApplicationContext() {
+            return host.getApplicationContext();
+        }
+
+        @Override
+        public String getPackageName() {
+            return host.getPackageName();
+        }
+
+        @Override
+        public void startActivityForResult(Intent intent, int requestCode) {
+            if (attempt.isActive()) {
+                host.startActivityForResult(intent, requestCode);
+            }
+        }
+    }
+
+    /**
+     * While the 3DS page is open the host is not resumed. A resumed host with no result after the
+     * launch timeout therefore means the page never opened.
+     */
+    private void releaseIfThreeDSNeverOpened(PaymentSlot.Attempt attempt) {
+        if (attempt != null && attempt.type == PaymentSlot.Type.THREE_DS_TWO
+                && SystemClock.uptimeMillis() - attempt.startedAt >= THREE_DS_LAUNCH_TIMEOUT_MS
+                && reactContext.getLifecycleState() == LifecycleState.RESUMED) {
+            attempt.settle("Failed");
+        }
     }
 
     @Override
@@ -164,20 +262,25 @@ public class NiSdkModule extends ReactContextBaseJavaModule implements SamsungPa
 
     @ReactMethod
     public void initiateCardPaymentUI(ReadableMap orderResponse, Callback cardPayResponseCallback) {
-        PaymentClient paymentClient = new PaymentClient(Objects.requireNonNull(this.getCurrentActivity()), "");
-        ReadableMap links = orderResponse.getMap("_links");
-        String paymentAuthorizationLink = links.getMap("payment-authorization").getString("href");
-        String paymentLink = links.getMap("payment").getString("href");
-        Uri uri = Uri.parse(paymentLink);
-        String authCode = uri.getQueryParameter("code");
-        this.cardPayResponseCallback = cardPayResponseCallback;
+        PaymentSlot.Attempt attempt = paymentSlot.reserve(PaymentSlot.Type.CARD, cardPayResponseCallback);
+        if (attempt == null) {
+            return;
+        }
+        launch(attempt, activity -> {
+            PaymentClient paymentClient = new PaymentClient(activity, "");
+            ReadableMap links = orderResponse.getMap("_links");
+            String paymentAuthorizationLink = links.getMap("payment-authorization").getString("href");
+            String paymentLink = links.getMap("payment").getString("href");
+            Uri uri = Uri.parse(paymentLink);
+            String authCode = uri.getQueryParameter("code");
 
-        CardPaymentRequest cardPaymentRequest = new CardPaymentRequest
-                .Builder()
-                .gatewayUrl(paymentAuthorizationLink)
-                .code(authCode)
-                .build();
-        paymentClient.launchCardPayment(cardPaymentRequest, CARD_ACTIVITY_REQUEST_CODE);
+            CardPaymentRequest cardPaymentRequest = new CardPaymentRequest
+                    .Builder()
+                    .gatewayUrl(paymentAuthorizationLink)
+                    .code(authCode)
+                    .build();
+            paymentClient.launchCardPayment(cardPaymentRequest, attempt.requestCode);
+        });
     }
 
     @ReactMethod
@@ -195,53 +298,53 @@ public class NiSdkModule extends ReactContextBaseJavaModule implements SamsungPa
 
     @ReactMethod
     public void executeThreeDSTwo(ReadableMap paymentResponseMap, Callback executeThreeDSTwoCallback) {
-        this.executeThreeDSTwoCallback = executeThreeDSTwoCallback;
-        PaymentClient paymentClient = new PaymentClient(Objects.requireNonNull(this.getCurrentActivity()), "");
-        PaymentResponse paymentResponse = Utils.buildPaymentResponseFromReadableMap(paymentResponseMap);
-        paymentClient.executeThreeDS(paymentResponse, EXECUTE_THREE_DS_TWO_ACTIVITY_REQUEST_CODE);
+        PaymentSlot.Attempt attempt =
+                paymentSlot.reserve(PaymentSlot.Type.THREE_DS_TWO, executeThreeDSTwoCallback);
+        if (attempt == null) {
+            return;
+        }
+        launch(attempt, activity -> {
+            PaymentClient paymentClient = new PaymentClient(new ThreeDSHost(activity, attempt), "");
+            PaymentResponse paymentResponse = Utils.buildPaymentResponseFromReadableMap(paymentResponseMap);
+            paymentClient.executeThreeDS(paymentResponse, attempt.requestCode);
+            mainHandler.postDelayed(() -> releaseIfThreeDSNeverOpened(attempt), THREE_DS_LAUNCH_TIMEOUT_MS);
+        });
     }
 
     @ReactMethod
     public void initiateSamsungPay(ReadableMap orderResponse, String merchantName, String serviceId, Callback samsungPayResponseCallback) {
-        PaymentClient paymentClient = new PaymentClient(Objects.requireNonNull(this.getCurrentActivity()), serviceId);
-        Order order = Utils.constructOrderFromReadableMap(orderResponse);
-        this.samsungPayResponseCallback = samsungPayResponseCallback;
-        paymentClient.launchSamsungPay(order, merchantName, this);
-    }
-
-    private final PaymentClient.SupportedPaymentTypesListener supportedPaymentTypesListeners =
-            new PaymentClient.SupportedPaymentTypesListener() {
+        PaymentSlot.Attempt attempt =
+                paymentSlot.reserve(PaymentSlot.Type.SAMSUNG_PAY, samsungPayResponseCallback);
+        if (attempt == null) {
+            return;
+        }
+        launch(attempt, activity -> {
+            PaymentClient paymentClient = new PaymentClient(activity, serviceId);
+            Order order = Utils.constructOrderFromReadableMap(orderResponse);
+            // Samsung Pay reports to the listener it was launched with, so each attempt gets its own.
+            paymentClient.launchSamsungPay(order, merchantName, new SamsungPayResponse() {
                 @Override
-                public void onReady(@NotNull List<? extends PaymentClient.PaymentType> list) {
-                    boolean samsungPayEnabled = false;
-                    for (PaymentClient.PaymentType type : list) {
-                        if (type == PaymentClient.PaymentType.SAMSUNG_PAY) {
-                            samsungPayEnabled = true;
-                        }
-                    }
-                    isSamsungPayEnabledCallback.invoke(samsungPayEnabled);
+                public void onSuccess() {
+                    attempt.settle("Success");
                 }
-            };
+
+                @Override
+                public void onFailure(@NotNull String error) {
+                    attempt.settle("Failed", error);
+                }
+            });
+        });
+    }
 
     @ReactMethod
     public void isSamsungPayEnabled(String serviceId, Callback isSamsungPayEnabledCallback) {
         PaymentClient paymentClient = new PaymentClient(Objects.requireNonNull(this.getCurrentActivity()), serviceId);
-        this.isSamsungPayEnabledCallback = isSamsungPayEnabledCallback;
-        paymentClient.getSupportedPaymentMethods(supportedPaymentTypesListeners);
-    }
-
-    @Override
-    public void onFailure(@NotNull String s) {
-        if (this.samsungPayResponseCallback != null) {
-            this.samsungPayResponseCallback.invoke("Failed", s);
-        }
-    }
-
-    @Override
-    public void onSuccess() {
-        if (this.samsungPayResponseCallback != null) {
-            this.samsungPayResponseCallback.invoke("Success");
-        }
+        paymentClient.getSupportedPaymentMethods(new PaymentClient.SupportedPaymentTypesListener() {
+            @Override
+            public void onReady(@NotNull List<? extends PaymentClient.PaymentType> list) {
+                isSamsungPayEnabledCallback.invoke(list.contains(PaymentClient.PaymentType.SAMSUNG_PAY));
+            }
+        });
     }
 
     private PaymentsClient createPaymentsClient(int environment) {
@@ -301,19 +404,25 @@ public class NiSdkModule extends ReactContextBaseJavaModule implements SamsungPa
 
     @ReactMethod
     public void initiateGooglePay(ReadableMap googlePayConfig, ReadableMap orderDetails, Callback googlePayCallback) {
+        PaymentSlot.Attempt attempt = paymentSlot.reserve(PaymentSlot.Type.GOOGLE_PAY, googlePayCallback);
+        if (attempt == null) {
+            return;
+        }
+        UiThreadUtil.runOnUiThread(() -> launchGooglePay(attempt, googlePayConfig, orderDetails));
+    }
+
+    private void launchGooglePay(PaymentSlot.Attempt attempt, ReadableMap googlePayConfig, ReadableMap orderDetails) {
         try {
             if (googlePayConfig == null || orderDetails == null) {
-                googlePayCallback.invoke("Failed", "Configuration or order details are missing");
+                attempt.settle("Failed", "Configuration or order details are missing");
                 return;
             }
 
             Activity currentActivity = this.getCurrentActivity();
             if (currentActivity == null) {
-                googlePayCallback.invoke("Failed", "Activity is null");
+                attempt.settle("Failed", "Activity is null");
                 return;
             }
-
-            this.googlePayResponseCallback = googlePayCallback;
 
             String environment = googlePayConfig.hasKey("environment") ? 
                     googlePayConfig.getString("environment") : "TEST";
@@ -375,19 +484,15 @@ public class NiSdkModule extends ReactContextBaseJavaModule implements SamsungPa
                 AutoResolveHelper.resolveTask(
                     paymentsClient.loadPaymentData(request),
                     currentActivity,
-                    GOOGLE_PAY_REQUEST_CODE
+                    attempt.requestCode
                 );
             } else {
-                googlePayCallback.invoke("Failed", "Failed to create payment request");
+                attempt.settle("Failed", "Failed to create payment request");
             }
         } catch (JSONException e) {
-            if (googlePayCallback != null) {
-                googlePayCallback.invoke("Failed", "JSON error: " + e.getMessage());
-            }
+            attempt.settle("Failed", "JSON error: " + e.getMessage());
         } catch (Exception e) {
-            if (googlePayCallback != null) {
-                googlePayCallback.invoke("Failed", "Error: " + e.getMessage());
-            }
+            attempt.settle("Failed", "Error: " + e.getMessage());
         }
     }
 }
