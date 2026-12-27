@@ -19,22 +19,19 @@ import {
   isSamsungPaySupported,
   isGooglePaySupported,
   configureSDK,
-  executeThreeDSTwo,
 } from '@network-international/react-native-ngenius';
 
-
-import {
-  createToken,
-  createOrder,
-  getOrder,
-  makePayment,
-  getGooglePayConfig,
-  acceptGooglePay,
-} from './ngenius-apis';
-import { PAYPAGE_API_URL } from './config';
+import { CheckoutError, createCheckout, submitGooglePay } from './merchant-backend';
 import SavedCardFrame from './save-card-frame';
 
 const SAVE_CARD_KEY = 'SAVE_CARD_KEY';
+
+// The backend decides what this product costs; the app never sends an amount.
+const SAMPLE_PRODUCT_ID = 'sample-1-aed';
+
+const showCheckoutError = (err) => {
+  Alert.alert(err.title, err.message, [{ text: 'OK' }], { cancelable: false });
+};
 
 const storeData = async (key, value) => {
   try {
@@ -61,7 +58,6 @@ const App = () => {
   const [walletStart, setWalletStart] = useState(false);
   const [showWallet, setShowWallet] = useState(false);
   const [showGooglePay, setShowGooglePay] = useState(false);
-  const [googlePayConfig, setGooglePayConfig] = useState(null);
   const [showAmount, setShowAmount] = useState(true);
   const [shouldSaveCard, setShouldSaveCard] = useState(false);
   const [savedCard, setSavedCard] = useState(null);
@@ -111,70 +107,16 @@ const App = () => {
     getWalletStatus();
   }, [getWalletStatus]);
 
-  // Create an order with value of 1 AED
-  const createFixedOrder = useCallback(
-    async (token, savedCardDetails = null) => {
-      const order = await createOrder(token, 100, savedCardDetails); // 1 AED = 100 fils
-      return order;
-    },
-    [],
-  );
-
   // When card is selected as mode of payment
   const onClickPay = async () => {
     try {
       setCreatingOrder(true);
-      const tk = await createToken();
-      const order = await createFixedOrder(tk, savedCard);
-      
       if (savedCard !== null) {
-        const savedCardLink = order._embedded?.payment?.[0]?._links?.['payment:saved-card'];
-        
-        if (!savedCardLink || !savedCardLink.href) {
-          throw new Error('payment:saved-card link not found in order response');
-        }
-        
-        const paymentUrl = savedCardLink.href;
-        const { cardholderName, expiry, cardToken } = savedCard;
-        const paymentBody = {
-          cardholderName,
-          cardToken,
-          expiry,
-        };
-        
-        const paymentResponse = await makePayment(tk, paymentUrl, paymentBody, "put");
-
-        // Saved-card payment often completes without 3DS (e.g. CAPTURED). Only run 3DS2 when the
-        // backend indicates it is required (e.g. state not terminal success, or response has 3ds2).
-        const terminalSuccessStates = ['CAPTURED', 'PURCHASED', 'AUTHORISED'];
-        const needs3DS = paymentResponse?.state && !terminalSuccessStates.includes(paymentResponse.state)
-          && paymentResponse?.['3ds2'];
-        if (needs3DS) {
-          await executeThreeDSTwo(paymentResponse);
-        }
-
-        Alert.alert(
-          'Success',
-          'Payment was successful',
-          [{ text: 'OK' }],
-          { cancelable: false },
-        );
-        return;
+        throw new CheckoutError('SAVED_CARD_UNAVAILABLE');
       }
-      
+      const { order } = await createCheckout(SAMPLE_PRODUCT_ID);
       await initiateCardPayment(order);
-      
-      if (shouldSaveCard) {
-        const token = await createToken();
-        const paidOrder = await getOrder(token, order.reference);
-        const cardTokenDetails = paidOrder?._embedded?.payment[0]?.savedCard;
-        
-        if (cardTokenDetails) {
-          await storeData(SAVE_CARD_KEY, cardTokenDetails);
-          setSavedCard(cardTokenDetails);
-        }
-      }
-      
+
       Alert.alert(
         'Success',
         'Payment was successful',
@@ -184,8 +126,12 @@ const App = () => {
     } catch (err) {
       // Log only redacted diagnostics: the error name and the HTTP status. Response bodies,
       // request URLs and query strings are not logged or shown to the user.
-      const status = err?.response?.status;
+      const status = err?.response?.status ?? err?.httpStatus;
       console.log('[Payment error]', { name: err?.name ?? 'Error', status: status ?? null });
+      if (err instanceof CheckoutError) {
+        showCheckoutError(err);
+        return;
+      }
       Alert.alert(
         'Error',
         'Payment was not successful. Please try again.',
@@ -202,8 +148,7 @@ const App = () => {
     // Create order
     try {
       setCreatingOrder(true);
-      const tk = await createToken();
-      const order = await createFixedOrder(tk);
+      const { order } = await createCheckout(SAMPLE_PRODUCT_ID);
       setWalletStart(true);
       // Attempt Samsung Pay
       await initiateSamsungPay(
@@ -213,19 +158,21 @@ const App = () => {
       );
     } catch (err) {
       setCreatingOrder(false);
+      if (err instanceof CheckoutError) {
+        showCheckoutError(err);
+      }
     } finally {
       setCreatingOrder(false);
       setWalletStart(false);
     }
-  }, [createFixedOrder]);
+  }, []);
 
   // When Apple pay is selected as mode of payment
   const onClickApplePay = useCallback(async () => {
     // Create order
     try {
       setCreatingOrder(true);
-      const tk = await createToken();
-      const order = await createFixedOrder(tk);
+      const { order } = await createCheckout(SAMPLE_PRODUCT_ID);
       setWalletStart(true);
       // Attempt Apple Pay
       await initiateApplePay(order, {
@@ -235,71 +182,26 @@ const App = () => {
       });
     } catch (err) {
       setCreatingOrder(false);
+      if (err instanceof CheckoutError) {
+        showCheckoutError(err);
+      }
     } finally {
       setCreatingOrder(false);
       setWalletStart(false);
     }
-  }, [createFixedOrder]);
+  }, []);
 
   // When Google Pay is selected as mode of payment
   const onClickGooglePay = useCallback(async () => {
     try {
       setCreatingOrder(true);
-      
-      // Get token
-      const tk = await createToken();
-      let currentGooglePayConfig = googlePayConfig;
-      
-      // Create order first to get merchant reference
-      const order = await createFixedOrder(tk);
+      const { order, googlePay } = await createCheckout(SAMPLE_PRODUCT_ID);
+      if (!googlePay) {
+        throw new CheckoutError('GOOGLE_PAY_UNAVAILABLE');
+      }
       setWalletStart(true);
-      
-      // Get Google Pay config, passing order to try merchant reference if needed
-      if (!currentGooglePayConfig) {
-        currentGooglePayConfig = await getGooglePayConfig(tk, order);
-        setGooglePayConfig(currentGooglePayConfig);
-      }
-      
-      // Check if Google Pay is supported for this order (as per payment-sdk-android pattern)
-      const supportedWallets = order.paymentMethods?.wallet || [];
-      const isGooglePaySupported = supportedWallets.includes('GOOGLE_PAY');
-      
-      // Note: If wallet is not in paymentMethods, Google Pay may still work
-      // but the outlet needs to be configured for Google Pay on the backend
-      
-      // Extract Google Pay accept URL from order response (as per payment-sdk-android pattern)
-      // URL is in order._embedded.payment[0]._links['payment:google_pay'].href
-      let googlePayAcceptUrl = 
-        order._embedded?.payment?.[0]?._links?.['payment:google_pay']?.href ||
-        order._embedded?.payment?.[0]?._links?.googlePayLink?.href;
-      
-      // If URL not in links, construct it manually using order structure
-      // Note: This is a fallback - if Google Pay is properly configured, the URL should be in _links
-      if (!googlePayAcceptUrl) {
-        // Use order.outletId (not merchant reference - merchant reference caused 404)
-        const outletId = order.outletId || order._embedded?.payment?.[0]?.outletId;
-        const orderRef = order.reference;
-        const paymentRef = order._embedded?.payment?.[0]?.reference;
-        
-        if (outletId && orderRef && paymentRef) {
-          // Try paypage API endpoint (as per paypage-app pattern: /api/outlets/...)
-          // paypage-app uses: /api/outlets/${outletRef}/orders/${orderRef}/payments/${paymentRef}/google-pay/accept
-          // Instead of: /transactions/outlets/... (gateway API)
-          googlePayAcceptUrl = `${PAYPAGE_API_URL}/api/outlets/${outletId}/orders/${orderRef}/payments/${paymentRef}/google-pay/accept`;
-        } else {
-          throw new Error('Google Pay accept URL not found in order response and cannot be constructed. Missing outletId, orderRef, or paymentRef.');
-        }
-      }
-      
-      // Initiate Google Pay payment with config
-      const resp = await initiateGooglePay(order, {
-        merchantName: currentGooglePayConfig.merchantInfo?.name || 'Test Merchant',
-        gateway: currentGooglePayConfig.gatewayName || 'networkintl',
-        gatewayMerchantId: currentGooglePayConfig.merchantGatewayId || 'BCR2DN4T263KB4BO',
-        environment: currentGooglePayConfig.environment || 'PRODUCTION',
-        merchantId: currentGooglePayConfig.merchantGatewayId || 'BCR2DN4T263KB4BO',
-        merchantOrigin: currentGooglePayConfig.merchantOrigin || 'http://applePayChub.com',
-      });
+
+      const resp = await initiateGooglePay(order, googlePay);
       
       if (!resp.token) {
         throw new Error('Google Pay token not received');
@@ -308,8 +210,7 @@ const App = () => {
       // Ensure token is a string (it should be JSON string from Google Pay)
       const tokenString = typeof resp.token === 'string' ? resp.token : JSON.stringify(resp.token);
       
-      // Accept Google Pay payment using accept endpoint (as per payment-sdk-android pattern)
-      await acceptGooglePay(tk, googlePayAcceptUrl, tokenString);
+      await submitGooglePay(order.reference, tokenString);
       
       Alert.alert(
         'Success',
@@ -318,6 +219,10 @@ const App = () => {
         { cancelable: false },
       );
     } catch (err) {
+      if (err instanceof CheckoutError) {
+        showCheckoutError(err);
+        return;
+      }
       Alert.alert(
         'Error',
         `Google Pay payment failed: ${err.error || err.message || err.status || 'Unknown error'}`,
@@ -328,7 +233,7 @@ const App = () => {
       setCreatingOrder(false);
       setWalletStart(false);
     }
-  }, [createFixedOrder, googlePayConfig]);
+  }, []);
 
   const disabledStyle = useMemo(
     () => ({ backgroundColor: creatingOrder ? 'gray' : 'black' }),
@@ -350,13 +255,13 @@ const App = () => {
   };
 
   const toggleSaveCard = () => {
-    setShouldSaveCard((prev) => {
-      if (prev) {
-        setSavedCard(null);
-        storeData(SAVE_CARD_KEY, null);
-      }
-      return !prev;
-    });
+    if (!shouldSaveCard) {
+      showCheckoutError(new CheckoutError('SAVE_CARD_UNAVAILABLE'));
+      return;
+    }
+    setSavedCard(null);
+    storeData(SAVE_CARD_KEY, null);
+    setShouldSaveCard(false);
   };
 
   const walletStartMessage = useMemo(() => {

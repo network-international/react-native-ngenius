@@ -26,12 +26,11 @@ See **[QUICK_START.md](./QUICK_START.md)** for:
 - Testing instructions
 - Screenshot/video capture instructions
 
-## Test Credentials
+## Setup
 
-The app is pre-configured with test credentials:
-- **API Key:** `MjBkZWYwZGYtYjJlYS00MzdhLWIyNjAtNjU2NDE1ODhlZDY0Ojc2ZTA0N2I2LTg5NGMtNDBmOS04NTQwLWUzYTUxNmY0MjQ2MA==`
-- **Outlet ID:** `7a25a4a6-d7a8-43e3-af16-e190ce2b0f10`
-- **Merchant ID:** `2078478434`
+Payments need a merchant backend, which keeps the N-Genius API key and creates the orders. Set its HTTPS address and connect your shopper session in `src/backend-config.js`. Until then the pay buttons show a setup error.
+
+See **[BACKEND.md](./BACKEND.md)** for the operations the backend has to provide. Never put an API key in the app.
 
 ## Project Structure
 
@@ -39,10 +38,12 @@ The app is pre-configured with test credentials:
 SimpleIntegration/
 ├── src/
 │   ├── app.js              # Main application component
-│   ├── ngenius-apis.js     # API integration & credentials
+│   ├── backend-config.js   # Client-safe settings
+│   ├── merchant-backend.js # Calls to your merchant backend
 │   └── save-card-frame.js  # Card saving functionality
 ├── android/                # Android native code
 ├── start-android.sh        # Android quick start script
+├── BACKEND.md              # Merchant backend contract
 ├── QUICK_START.md          # Detailed guide
 └── README.md               # This file
 ```
@@ -69,7 +70,6 @@ npm run android
 This demo app demonstrates:
 - Card payment integration
 - Google Pay integration (Android only)
-- Save card functionality
 - Payment processing flow
 
 ## Troubleshooting

@@ -142,7 +142,7 @@ npm start -- --reset-cache
 **Solution:**
 - Ensure you're running on Android (Google Pay is Android-only in this integration)
 - Check that the emulator has Google Play Services installed
-- Verify test credentials are configured in `src/ngenius-apis.js`
+- Google Pay payments also need a merchant backend: see [BACKEND.md](./BACKEND.md)
 
 ---
 
@@ -153,10 +153,7 @@ The demo app includes Google Pay integration for Android. To test:
 1. **Launch the app** using the script
 2. **Open the payment form**
 3. **Look for the Google Pay button**
-4. **Test credentials** are already configured in `src/ngenius-apis.js`:
-   - API Key: `MjBkZWYwZGYtYjJlYS00MzdhLWIyNjAtNjU2NDE1ODhlZDY0Ojc2ZTA0N2I2LTg5NGMtNDBmOS04NTQwLWUzYTUxNmY0MjQ2MA==`
-   - Outlet ID: `7a25a4a6-d7a8-43e3-af16-e190ce2b0f10`
-   - MID: `2078478434`
+4. **Set up the merchant backend** in `src/backend-config.js`, as described in [BACKEND.md](./BACKEND.md). Without it, the button shows a setup error.
 
 ---
 
