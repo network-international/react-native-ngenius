@@ -334,7 +334,7 @@ const configureSDK = (config) => {
 
 const executeThreeDSTwo = (paymentResponse) => {
   return new Promise((resolve, reject) => {
-    return NiSdk.executeThreeDSTwo(paymentResponse, (status) => {
+    return NiSdk.executeThreeDSTwo(paymentResponse, (status, error) => {
       switch (status) {
         case "Success":
           resolve({ status });
@@ -342,7 +342,7 @@ const executeThreeDSTwo = (paymentResponse) => {
         case "Failed":
         case "Aborted":
         default:
-          reject({ status });
+          reject({ status, error });
       }
     });
   })
