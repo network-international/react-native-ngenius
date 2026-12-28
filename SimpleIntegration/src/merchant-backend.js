@@ -18,6 +18,13 @@ const ERRORS = {
   BAD_RESPONSE: ['Checkout unavailable', 'The merchant backend returned an unexpected response.'],
   UNAVAILABLE: ['Checkout unavailable', 'The merchant backend could not start the payment. Please try again later.'],
   UNCONFIRMED: ['Payment not confirmed', 'The payment may have been taken. Check the order before trying again.'],
+  CANCELLED: ['Payment cancelled', 'The payment was closed before it was completed.'],
+  // The SDK also reports a lost response as a failure, so this must not invite an immediate retry.
+  FAILED: [
+    'Payment failed',
+    'The payment was declined or could not be completed. If the connection was lost, it may still go through, so check the order before trying again.',
+  ],
+  NOT_STARTED: ['Payment not started', 'The payment could not be started. Nothing was charged.'],
   GOOGLE_PAY_UNAVAILABLE: ['Google Pay unavailable', 'The merchant backend did not return Google Pay settings.'],
 };
 
@@ -40,7 +47,8 @@ const post = async (path, body, failureCode) => {
   if (!isHttpsUrl(MERCHANT_BACKEND_URL)) {
     throw new CheckoutError('NOT_CONFIGURED');
   }
-  const session = await getShopperSession();
+  // A failed session lookup means nothing was sent, so it must not look like an unknown result.
+  const session = await Promise.resolve().then(getShopperSession).catch(() => null);
   if (!isText(session)) {
     throw new CheckoutError('NO_SESSION');
   }

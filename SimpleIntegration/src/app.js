@@ -32,6 +32,32 @@ const showCheckoutError = (err) => {
   Alert.alert(err.title, err.message, [{ text: 'OK' }], { cancelable: false });
 };
 
+// What a rejected SDK call says about the payment. Any other status leaves the result unknown.
+const SDK_FAILURES = {
+  Aborted: 'CANCELLED',
+  Failed: 'FAILED',
+  // The SDK refused the request before sending a payment.
+  PaymentFailed: 'NOT_STARTED',
+  Error: 'NOT_STARTED',
+  'Not Supported': 'NOT_STARTED',
+};
+
+const showPaymentProblem = (err) => {
+  // Log only redacted diagnostics: the error name and the HTTP status. Response bodies,
+  // request URLs and query strings are not logged or shown to the user.
+  const status = err?.response?.status ?? err?.httpStatus;
+  console.log('[Payment error]', { name: err?.name ?? 'Error', status: status ?? null });
+  showCheckoutError(
+    err instanceof CheckoutError ? err : new CheckoutError(SDK_FAILURES[err?.status] ?? 'UNCONFIRMED'),
+  );
+};
+
+// Neither the SDK's "Success" nor an accepted Google Pay request proves that the money was taken.
+// Only the merchant backend can confirm that. See "Payment status" in BACKEND.md.
+const showPaymentSubmitted = () => {
+  Alert.alert('Payment submitted', 'Awaiting confirmation', [{ text: 'OK' }], { cancelable: false });
+};
+
 // Earlier versions kept a saved card here in plain text, including its reusable payment token.
 // Delete it without reading it. If that fails, the next launch tries again.
 const removeLegacySavedCard = async () => {
@@ -93,28 +119,9 @@ const App = () => {
       setCreatingOrder(true);
       const { order } = await createCheckout(SAMPLE_PRODUCT_ID);
       await initiateCardPayment(order);
-
-      Alert.alert(
-        'Success',
-        'Payment was successful',
-        [{ text: 'OK' }],
-        { cancelable: false },
-      );
+      showPaymentSubmitted();
     } catch (err) {
-      // Log only redacted diagnostics: the error name and the HTTP status. Response bodies,
-      // request URLs and query strings are not logged or shown to the user.
-      const status = err?.response?.status ?? err?.httpStatus;
-      console.log('[Payment error]', { name: err?.name ?? 'Error', status: status ?? null });
-      if (err instanceof CheckoutError) {
-        showCheckoutError(err);
-        return;
-      }
-      Alert.alert(
-        'Error',
-        'Payment was not successful. Please try again.',
-        [{ text: 'OK' }],
-        { cancelable: false },
-      );
+      showPaymentProblem(err);
     } finally {
       setCreatingOrder(false);
     }
@@ -133,11 +140,10 @@ const App = () => {
         '', // Merchant name here
         '', //Your service id here
       );
+      showPaymentSubmitted();
     } catch (err) {
       setCreatingOrder(false);
-      if (err instanceof CheckoutError) {
-        showCheckoutError(err);
-      }
+      showPaymentProblem(err);
     } finally {
       setCreatingOrder(false);
       setWalletStart(false);
@@ -157,11 +163,10 @@ const App = () => {
         countryCode: 'AE', // Country code of the order
         merchantName: 'Test Merchant', // name of the merchant to be shown in Apple Pay button
       });
+      showPaymentSubmitted();
     } catch (err) {
       setCreatingOrder(false);
-      if (err instanceof CheckoutError) {
-        showCheckoutError(err);
-      }
+      showPaymentProblem(err);
     } finally {
       setCreatingOrder(false);
       setWalletStart(false);
@@ -178,34 +183,22 @@ const App = () => {
       }
       setWalletStart(true);
 
-      const resp = await initiateGooglePay(order, googlePay);
+      // Google Pay only returns a token here, so a failure at this step cannot have charged anyone.
+      const resp = await initiateGooglePay(order, googlePay).catch((err) => {
+        throw new CheckoutError(err?.status === 'Aborted' ? 'CANCELLED' : 'NOT_STARTED');
+      });
       
-      if (!resp.token) {
-        throw new Error('Google Pay token not received');
+      if (!resp?.token) {
+        throw new CheckoutError('NOT_STARTED');
       }
       
       // Ensure token is a string (it should be JSON string from Google Pay)
       const tokenString = typeof resp.token === 'string' ? resp.token : JSON.stringify(resp.token);
       
       await submitGooglePay(order.reference, tokenString);
-      
-      Alert.alert(
-        'Success',
-        'Google Pay payment was successful',
-        [{ text: 'OK' }],
-        { cancelable: false },
-      );
+      showPaymentSubmitted();
     } catch (err) {
-      if (err instanceof CheckoutError) {
-        showCheckoutError(err);
-        return;
-      }
-      Alert.alert(
-        'Error',
-        `Google Pay payment failed: ${err.error || err.message || err.status || 'Unknown error'}`,
-        [{ text: 'OK' }],
-        { cancelable: false },
-      );
+      showPaymentProblem(err);
     } finally {
       setCreatingOrder(false);
       setWalletStart(false);
