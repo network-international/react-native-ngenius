@@ -113,6 +113,12 @@ emulator -list-avds
 lsof -ti:8081 | xargs kill -9
 ```
 
+### Problem: "CLEARTEXT communication not permitted" or the app cannot reach Metro
+**Solution:** debug builds allow HTTP only to Metro on `localhost`; release builds allow none.
+- Run `adb reverse tcp:8081 tcp:8081`
+- On emulators with Android 11 or older, React Native uses `10.0.2.2` instead. Press `Cmd/Ctrl + M`, open **Settings** → **Debug server host & port for device**, enter `localhost:8081` and reload
+- Use Android 7.0 (API 24) or later. Android 6.0 cannot allow a single host, so it blocks Metro too
+
 ### Problem: "Red error screen on app launch"
 **Solution:**
 - Press `R` twice on keyboard
