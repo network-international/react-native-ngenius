@@ -56,12 +56,25 @@ Do not put gateway responses or credentials in error bodies or server logs.
 
 | Ticket | Operation | Why |
 | --- | --- | --- |
-| DC-3996 | List and remove the shopper's saved cards | Returns a payment method ID and masked details, never the card token. |
-| DC-3996 | Pay for an order with a saved payment method ID | Returns the payment response, including `3ds2` data for `executeThreeDSTwo` when needed. |
-| DC-3996 | Save the card used for a paid order | Stored by the backend for that shopper. |
+| DC-3996 | Saved cards | See [Saved cards](#saved-cards). |
 | DC-3997 | Get the verified payment status of an order | Read-only. Order and payment references, state, amount, captured amount and currency. |
 
-Until then the sample does not save cards or pay with a saved card, and its success messages still rely on the SDK result.
+Until then the sample's success messages still rely on the SDK result.
+
+## Saved cards
+
+**Status: proposed, like the rest of this contract.** The sample does not save cards or pay with a saved card. Bringing that back needs an approved backend and shopper sign-in.
+
+Earlier versions kept the card and its reusable payment token in the app's AsyncStorage. The app now deletes that entry at every start and never reads it. It is not sent to the backend: a stored entry does not prove who owns the card, so the shopper adds the card again.
+
+The backend stores the payment token. The app only gets a payment method ID, plus the masked number, scheme and expiry date to show.
+
+| Operation | What the backend does |
+| --- | --- |
+| List saved cards | Returns only this shopper's cards, without tokens. |
+| Remove a saved card | Checks that the card belongs to this shopper, then deletes its token. |
+| Pay for an order with a payment method ID | Checks that both the order and the card belong to this shopper. Returns the payment response, including `3ds2` data for `executeThreeDSTwo` when needed. |
+| Save the card used for a paid order | Stores the token for this shopper, with the shopper's consent. |
 
 ## The public sample merchant servers
 

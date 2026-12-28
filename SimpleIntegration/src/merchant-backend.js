@@ -19,11 +19,6 @@ const ERRORS = {
   UNAVAILABLE: ['Checkout unavailable', 'The merchant backend could not start the payment. Please try again later.'],
   UNCONFIRMED: ['Payment not confirmed', 'The payment may have been taken. Check the order before trying again.'],
   GOOGLE_PAY_UNAVAILABLE: ['Google Pay unavailable', 'The merchant backend did not return Google Pay settings.'],
-  SAVE_CARD_UNAVAILABLE: ['Saved cards unavailable', 'Saving a card needs merchant backend support that is not available yet.'],
-  SAVED_CARD_UNAVAILABLE: [
-    'Saved card unavailable',
-    'Saved cards need merchant backend support that is not available yet. Turn off "Saving card" to pay with a new card.',
-  ],
 };
 
 // Safe to show and log: it never carries the request, its session token or the response body.

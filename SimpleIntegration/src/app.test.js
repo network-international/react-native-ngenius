@@ -3,7 +3,7 @@
  * local settings are mocked, so every flow goes through the real merchant backend client.
  */
 import React from 'react';
-import { Alert, Platform, Switch } from 'react-native';
+import { Alert, Platform, Text } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import axios from 'axios';
 import renderer, { act } from 'react-test-renderer';
@@ -22,6 +22,7 @@ jest.mock('./backend-config', () => ({
 jest.mock('@react-native-async-storage/async-storage', () => ({
   getItem: jest.fn(async () => null),
   setItem: jest.fn(async () => null),
+  removeItem: jest.fn(async () => null),
 }));
 
 jest.mock('@network-international/react-native-ngenius', () => ({
@@ -156,28 +157,87 @@ describe('sample app payments', () => {
     expect(alertSpy.mock.calls[0][1]).toContain('MERCHANT_BACKEND_URL');
   });
 
-  it('does not send a stored card token anywhere, and clears it when saving is turned off', async () => {
-    AsyncStorage.getItem.mockResolvedValueOnce(JSON.stringify({
-      cardToken: 'stored-card-token', maskedPan: '411111******1111', expiry: '2030-01', cardholderName: 'Test', scheme: 'VISA',
-    }));
-    const root = await renderApp('ios');
-    await press(root, CARD);
+  describe('saved card left by an earlier version', () => {
+    const LEGACY_CARD = JSON.stringify({
+      cardToken: 'stored-card-token', maskedPan: '411111******1111', expiry: '2030-01', cardholderName: 'Test Shopper', scheme: 'VISA',
+    });
+    let stored;
 
-    expect(axios.post).not.toHaveBeenCalled();
-    expect(sdk.initiateCardPayment).not.toHaveBeenCalled();
-    expect(alertSpy.mock.calls.map(([title]) => title)).toEqual(['Saved card unavailable']);
+    // Backs the storage mock with real entries, so the tests see what is left after a start.
+    beforeEach(() => {
+      stored = new Map([['SAVE_CARD_KEY', LEGACY_CARD], ['OTHER_KEY', 'keep me']]);
+      AsyncStorage.getItem.mockImplementation(async (key) => stored.get(key) ?? null);
+      AsyncStorage.setItem.mockImplementation(async (key, value) => { stored.set(key, value); });
+      AsyncStorage.removeItem.mockImplementation(async (key) => { stored.delete(key); });
+    });
 
-    await act(async () => root.findAllByType(Switch)[0].props.onValueChange());
-    expect(AsyncStorage.setItem).toHaveBeenCalledWith('SAVE_CARD_KEY', 'null');
-    await press(root, CARD);
-    expect(sdk.initiateCardPayment).toHaveBeenCalledTimes(1);
-  });
+    afterEach(() => {
+      AsyncStorage.getItem.mockReset();
+      AsyncStorage.setItem.mockReset();
+      AsyncStorage.removeItem.mockReset();
+    });
 
-  it('says that saving a card is unavailable instead of pretending to save it', async () => {
-    const root = await renderApp('ios');
-    await act(async () => root.findAllByType(Switch)[0].props.onValueChange());
-    expect(alertSpy.mock.calls.map(([title]) => title)).toEqual(['Saved cards unavailable']);
-    expect(root.findAllByType(Switch)[0].props.value).toBe(false);
+    const shownTexts = (root) => root.findAllByType(Text).map((node) => String(node.props.children));
+
+    const expectNoSavedCard = (root) => {
+      const texts = shownTexts(root);
+      expect(texts).toContain('Saved cards are unavailable until a merchant backend is connected.');
+      expect(texts.join()).not.toMatch(/411111|Test Shopper|Visa/i);
+      expect(AsyncStorage.getItem).not.toHaveBeenCalled();
+      expect(AsyncStorage.setItem).not.toHaveBeenCalled();
+      const output = JSON.stringify([axios.post.mock.calls, alertSpy.mock.calls, logSpy.mock.calls]);
+      expect(output).not.toMatch(/stored-card-token|411111/);
+    };
+
+    it.each(['ios', 'android'])('%s: is deleted at start without being read, shown or used', async (os) => {
+      const root = await renderApp(os);
+
+      expect(AsyncStorage.removeItem.mock.calls).toEqual([['SAVE_CARD_KEY']]);
+      expect([...stored]).toEqual([['OTHER_KEY', 'keep me']]);
+      await press(root, CARD);
+      expect(sdk.initiateCardPayment.mock.calls).toEqual([[ORDER]]);
+      expectNoSavedCard(root);
+    });
+
+    it.each([
+      ['missing', undefined], ['corrupt', '{"cardToken":'], ['already reset by the old app', 'null'],
+    ])('%s entry: handled at start, also on the next one', async (_name, entry) => {
+      stored.delete('SAVE_CARD_KEY');
+      if (entry !== undefined) {
+        stored.set('SAVE_CARD_KEY', entry);
+      }
+      await renderApp('ios');
+      const root = await renderApp('ios');
+
+      expect(AsyncStorage.removeItem.mock.calls).toEqual([['SAVE_CARD_KEY'], ['SAVE_CARD_KEY']]);
+      expect([...stored]).toEqual([['OTHER_KEY', 'keep me']]);
+      expect(logSpy).not.toHaveBeenCalled();
+      expectNoSavedCard(root);
+    });
+
+    it('stays unavailable when deletion fails, and is deleted on the next start', async () => {
+      AsyncStorage.removeItem.mockRejectedValueOnce(new Error(`Could not delete ${LEGACY_CARD}`));
+      const root = await renderApp('ios');
+
+      expect(stored.has('SAVE_CARD_KEY')).toBe(true);
+      expect(logSpy.mock.calls).toEqual([['[Saved card cleanup error]', { name: 'Error' }]]);
+      await press(root, CARD);
+      expect(sdk.initiateCardPayment.mock.calls).toEqual([[ORDER]]);
+      expectNoSavedCard(root);
+
+      await renderApp('ios');
+      expect([...stored]).toEqual([['OTHER_KEY', 'keep me']]);
+    });
+
+    it('does not hide the setup error when the backend is not configured', async () => {
+      backendConfig.MERCHANT_BACKEND_URL = '';
+      const root = await renderApp('ios');
+      await press(root, CARD);
+
+      expect(alertSpy.mock.calls.map(([title]) => title)).toEqual(['Checkout is not set up']);
+      expect(sdk.initiateCardPayment).not.toHaveBeenCalled();
+      expectNoSavedCard(root);
+    });
   });
 
   it('keeps backend responses and the shopper session out of alerts and logs', async () => {
