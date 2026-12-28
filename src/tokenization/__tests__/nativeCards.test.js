@@ -284,3 +284,27 @@ it.each([undefined, 'private/invalid', 'session-1\n'])(
     expect(attempt.getAccessToken).not.toHaveBeenCalled();
   },
 );
+
+it.each([
+  [409, 'CARD_ATTEMPTS_EXHAUSTED'],
+  [422, 'NATIVE_CARD_REQUEST_FAILED'],
+])('accepts the native attempt-limit outcome only for Add Card HTTP %s', async (httpStatus, code) => {
+  const attempt = create();
+  await ready(id);
+  result('Failed', { httpStatus, code: 'CARD_ATTEMPTS_EXHAUSTED', message: 'private upstream text' });
+  const outcome = await attempt.promise;
+  expect(outcome).toMatchObject({ state: 'FAILED', result: { httpStatus, code } });
+  expect(JSON.stringify(outcome)).not.toContain('private upstream text');
+});
+
+it('refreshes the authoritative session selection after the duplicate-card notice is acknowledged', async () => {
+  const getSession = jest.fn().mockResolvedValue({ tokens: [], selectedToken: verifiedCard });
+  const client = registerCardContext({ getSession }, { prepareRequest: async () => ({ url, accessToken: 'fixture-access' }) });
+  const attempt = create({ client });
+  await ready(id);
+  result('Response', { alreadyTokenized: true, tokens: [] });
+  const outcome = await attempt.promise;
+  expect(getSession).toHaveBeenCalledTimes(1);
+  expect(outcome).toMatchObject({ state: 'SUCCESS', alreadyTokenized: true,
+    updatedTokenList: { tokens: [verifiedCard], selectedTokenRef: verifiedCard.tokenRef } });
+});

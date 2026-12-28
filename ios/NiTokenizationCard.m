@@ -42,6 +42,7 @@
 @property (nonatomic, strong) UIButton *backButton;
 @property (nonatomic, strong) UIActivityIndicatorView *activityIndicator;
 @property (nonatomic, strong) NSDictionary *card;
+@property (nonatomic, strong) UIAlertController *outcomePopup;
 // Native-only transport injection for XCTest; never read from bridge options.
 @property (nonatomic, strong) NSURLSessionConfiguration *sessionConfiguration;
 @property (nonatomic, strong) NSURLSession *session;
@@ -728,9 +729,44 @@ static NSURL *NICardTermsURL(id value) {
         else if (timedOut) failure = @{ @"code": @"REQUEST_TIMEOUT" };
         else if (status >= 400 && status <= 599) failure = @{ @"httpStatus": @(status) };
         else if (error && status == 0) failure = @{ @"code": @"NETWORK_ERROR" };
-        dispatch_async(dispatch_get_main_queue(), ^{ [self finish:safe ? @"Response" : @"Failed" response:safe ?: failure]; });
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (safe && status == 200) {
+                NSMutableDictionary *existing = [safe mutableCopy];
+                existing[@"alreadyTokenized"] = @YES;
+                [self showOutcomePopup:NO status:@"Response" response:existing];
+            } else if (!error && status == 409) {
+                [self showOutcomePopup:YES status:@"Failed"
+                              response:@{ @"httpStatus": @409, @"code": @"CARD_ATTEMPTS_EXHAUSTED" }];
+            } else {
+                [self finish:safe ? @"Response" : @"Failed" response:safe ?: failure];
+            }
+        });
     }];
     [self.task resume];
+}
+- (void)showOutcomePopup:(BOOL)limit status:(NSString *)status response:(NSDictionary *)response {
+    if (self.finished || self.outcomePopup) return;
+    self.card = nil; self.ready = nil; [self clearFields];
+    [self.activityIndicator stopAnimating];
+    [self.task cancel]; self.task = nil; [self.session invalidateAndCancel]; self.session = nil;
+    NSDictionary *labels = self.config[@"labels"];
+    NSString *titleKey = limit ? @"cardAttemptsExhaustedTitle" : @"cardAlreadySavedTitle";
+    NSString *messageKey = limit ? @"cardAttemptsExhaustedMessage" : @"cardAlreadySavedMessage";
+    NSString *title = [labels[titleKey] isKindOfClass:NSString.class] ? labels[titleKey] :
+        (limit ? @"Card attempt limit reached" : @"Card already saved");
+    NSString *message = [labels[messageKey] isKindOfClass:NSString.class] ? labels[messageKey] :
+        (limit ? @"You cannot add another card in this session. Choose a saved payment method or restart checkout."
+               : @"This card is already saved. Continue with this card.");
+    NSString *acknowledge = [labels[@"acknowledge"] isKindOfClass:NSString.class] ? labels[@"acknowledge"] : @"OK";
+    UIAlertController *popup = [UIAlertController alertControllerWithTitle:title message:message preferredStyle:UIAlertControllerStyleAlert];
+    popup.modalInPresentation = YES;
+    popup.view.accessibilityIdentifier = limit ? @"tokenization-card-attempt-limit" : @"tokenization-card-already-saved";
+    __weak NiTokenizationCard *weakSelf = self;
+    [popup addAction:[UIAlertAction actionWithTitle:acknowledge style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+        [weakSelf finish:status response:response];
+    }]];
+    self.outcomePopup = popup;
+    [self.presentationController presentViewController:popup animated:!UIAccessibilityIsReduceMotionEnabled() completion:nil];
 }
 // Add Card returns advisedTokens; the bridge always receives allowlisted `tokens`.
 // The earlier `tokens` field is read only when advisedTokens is absent.
@@ -784,6 +820,7 @@ static NSURL *NICardTermsURL(id value) {
 - (void)finish:(NSString *)status response:(NSDictionary *)response {
     if (self.finished) return;
     self.finished = YES; self.ready = nil; self.card = nil; [self clearFields];
+    self.outcomePopup = nil;
     [self.activityIndicator stopAnimating];
     [self.task cancel]; self.task = nil; [self.session invalidateAndCancel]; self.session = nil;
     void (^callback)(NSString *, NSDictionary *) = self.result; self.result = nil;

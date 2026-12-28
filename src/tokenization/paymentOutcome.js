@@ -108,6 +108,11 @@ const paymentFailure = ({ stage, error, sessionID }) => {
     return failure(501, 'Wallet tokenization is unavailable.', 'PAYMENT_METHOD_ADD_FAILED', true);
   }
 
+  if (stage === 'add' && status === 409 && code === 'CARD_ATTEMPTS_EXHAUSTED') {
+    return failure(409, 'Card entry is unavailable for this session. Choose a saved payment method or restart checkout.',
+      'CARD_ATTEMPTS_EXHAUSTED_MESSAGE', true);
+  }
+
   return failure(status || 422, 'Payment method could not be added.', 'PAYMENT_METHOD_ADD_FAILED', true);
 };
 

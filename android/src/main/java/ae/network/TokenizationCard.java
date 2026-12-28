@@ -1,6 +1,7 @@
 package ae.network;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.app.Dialog;
 import android.animation.ValueAnimator;
 import android.content.ActivityNotFoundException;
@@ -76,6 +77,8 @@ import java.util.concurrent.Executors;
 final class TokenizationCard {
     final String requestId;
     private final Dialog dialog;
+    private final JSONObject popupLabels;
+    private AlertDialog outcomePopup;
     private final boolean bottomSheet;
     private final ScrollView scroll;
     private final Callback ready;
@@ -99,6 +102,7 @@ final class TokenizationCard {
         bottomSheet = "bottomSheet".equals(config.optString("mode"));
         JSONObject labels = config.optJSONObject("labels");
         if (labels == null) labels = new JSONObject();
+        popupLabels = labels;
         final String invalid = labels.optString("invalid", "Check card details");
         final String processingLabel = labels.optString("processing", "Verifying payment method…");
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
@@ -818,8 +822,47 @@ final class TokenizationCard {
             if (timedOut || httpStatus == 408 || httpStatus == 504) failureDetails.put("code", "REQUEST_TIMEOUT");
             else if (networkError) failureDetails.put("code", "NETWORK_ERROR");
             final Map<String, Object> failure = failureDetails;
-            main.post(() -> finish(response == null ? "Failed" : "Response", response != null ? response : failure));
+            final int status = httpStatus;
+            main.post(() -> {
+                if (response != null && status == 200) {
+                    Map<String, Object> existing = new HashMap<>(response);
+                    existing.put("alreadyTokenized", true);
+                    showOutcomePopup(false, "Response", existing);
+                } else if (status == 409 && !failure.containsKey("code")) {
+                    Map<String, Object> limit = new HashMap<>();
+                    limit.put("httpStatus", 409);
+                    limit.put("code", "CARD_ATTEMPTS_EXHAUSTED");
+                    showOutcomePopup(true, "Failed", limit);
+                } else {
+                    finish(response == null ? "Failed" : "Response", response != null ? response : failure);
+                }
+            });
         });
+    }
+    private void clearFields() {
+        card = null;
+        pan.setText(""); cvv.setText(""); expiry.setText(""); name.setText("");
+    }
+    private void showOutcomePopup(boolean limit, String status, Map<String, Object> response) {
+        if (finished || outcomePopup != null) return;
+        clearFields();
+        worker.shutdown();
+        String title = popupLabels.optString(limit ? "cardAttemptsExhaustedTitle" : "cardAlreadySavedTitle",
+            limit ? "Card attempt limit reached" : "Card already saved");
+        String message = popupLabels.optString(limit ? "cardAttemptsExhaustedMessage" : "cardAlreadySavedMessage",
+            limit ? "You cannot add another card in this session. Choose a saved payment method or restart checkout."
+                : "This card is already saved. Continue with this card.");
+        outcomePopup = new AlertDialog.Builder(dialog.getContext())
+            .setTitle(title).setMessage(message)
+            .setCancelable(false)
+            .setPositiveButton(popupLabels.optString("acknowledge", "OK"), (popup, which) -> finish(status, response))
+            .create();
+        try {
+            outcomePopup.show();
+            outcomePopup.setCanceledOnTouchOutside(false);
+        } catch (WindowManager.BadTokenException | IllegalStateException error) {
+            finish("Failed", limit ? response : null);
+        }
     }
     void cancel() { finish("Aborted", null); }
     void fail() { finish("Failed", null); }
@@ -828,7 +871,8 @@ final class TokenizationCard {
         finished = true; card = null;
         if (connection != null) connection.disconnect();
         worker.shutdownNow();
-        pan.setText(""); cvv.setText(""); expiry.setText(""); name.setText("");
+        clearFields();
+        if (outcomePopup != null) { outcomePopup.dismiss(); outcomePopup = null; }
         dialog.setOnCancelListener(null); dialog.dismiss();
         Callback callback = result; result = null;
         if (callback != null) {

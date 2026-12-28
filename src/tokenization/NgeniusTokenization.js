@@ -24,6 +24,7 @@ const { resolveConsentInformation } = require('./consentInformation');
 const { createTokenizationSession, apiErrorResult } = require('./session');
 const { validateUsageType } = require('./usageType');
 const { validReference } = require('./api/endpoints');
+const { isCardAddBlocked, blockCardAdd } = require('./cardAddAvailability');
 const { isWalletTokenizationAvailable, walletBackendPendingError } = require('./api/addWallet');
 const { VERIFICATION_STATES, isBusyState } = require('./verificationStates');
 const { savedPaymentMethodSelection, defaultSelectedTokenRef } = require('./savedPaymentMethodSelection');
@@ -91,6 +92,7 @@ const NgeniusTokenization = ({
   const [loadFailure, setLoadFailure] = useState(null);
   const [actionsDisabled, setActionsDisabled] = useState(false);
   const [selectionClosed, setSelectionClosed] = useState(false);
+  const [, refreshCardAvailability] = useState(0);
   const selectionAttemptRef = useRef(null);
   const terminalOutcomeRef = useRef(false);
   const onResultRef = useRef(onResult);
@@ -443,7 +445,8 @@ const NgeniusTokenization = ({
     googlePaySupported: walletSupported,
     walletTokenizationAvailable: isWalletTokenizationAvailable(sessionClient),
   };
-  const methods = loading || failed ? [] : getTokenizationMethods(visibleTokens.paymentMethods, methodOptions);
+  const methods = loading || failed ? [] : getTokenizationMethods(visibleTokens.paymentMethods, methodOptions)
+    .filter(method => method !== 'CARD' || !isCardAddBlocked(sessionClient, outletRef, tokenizationSessionRef));
   const checkingWalletAvailability = !loading && !failed && methods.length === 0 &&
     walletSupported === undefined && getTokenizationMethods(visibleTokens.paymentMethods, {
       ...methodOptions,
@@ -479,6 +482,10 @@ const NgeniusTokenization = ({
 
   const handleActionFailure = useCallback(({ stage, error, legacyResult, method }) => {
     const failure = paymentFailure({ stage, error, sessionID: tokenizationSessionRef });
+    if (stage === 'add' && method === 'CARD' && error?.code === 'CARD_ATTEMPTS_EXHAUSTED' && httpStatusOf(error) === 409) {
+      blockCardAdd(backendSessionRef.current?.client, outletRef, tokenizationSessionRef);
+      refreshCardAvailability(revision => revision + 1);
+    }
     const message = t(language, failure.messageKey);
     selectionAttemptRef.current = null;
     sessionRef.current.endNative();
@@ -503,7 +510,7 @@ const NgeniusTokenization = ({
     if (!failure.retryable) closeFailedJourney();
     reportResult(failure.result, !failure.retryable);
     notifyLegacyError?.();
-  }, [language, closeFailedJourney, reportResult, restoreRnModal, tokenizationSessionRef]);
+  }, [language, closeFailedJourney, reportResult, restoreRnModal, outletRef, tokenizationSessionRef]);
 
   const persistSelection = useCallback(async (tokenRef, { alreadySelected = false, token: addedToken } = {}) => {
     if (!isCurrentJourney() || selectionAttemptRef.current) return;
@@ -559,7 +566,7 @@ const NgeniusTokenization = ({
     return () => clearTimeout(timer);
   }, [selectionStatus, isCurrentJourney, reportSelectionComplete]);
 
-  const applyAddOutcome = useCallback(({ state, result, updatedTokenList, error }, previous, method) => {
+  const applyAddOutcome = useCallback(({ state, result, updatedTokenList, error, alreadyTokenized }, previous, method) => {
     const journey = backendSessionRef.current;
     if (state === VERIFICATION_STATES.READY) {
       sessionRef.current.endNative();
@@ -593,6 +600,16 @@ const NgeniusTokenization = ({
           token: tokens.find(token => token?.tokenRef === tokenRef),
         });
       }
+      if (method === 'CARD' && alreadyTokenized === true) {
+        sessionRef.current.endNative();
+        setSelectedTokenRef(null);
+        setStatus(VERIFICATION_STATES.READY);
+        setSelectionStatus('idle');
+        setSelectionError(undefined);
+        setErrorMessage(undefined);
+        restoreRnModal();
+        return;
+      }
     }
     const failure = error || result;
     console.info('[TOKENIZATION_ADD]', state === VERIFICATION_STATES.SUCCESS
@@ -607,6 +624,7 @@ const NgeniusTokenization = ({
       if (
         !isCurrentJourney() || terminalOutcomeRef.current || current.savedTokens.loading ||
         current.savedTokens.failed || current.actionsDisabled ||
+        (method === 'CARD' && isCardAddBlocked(backendSessionRef.current?.client, outletRef, tokenizationSessionRef)) ||
         !Object.is(current.usageType, usageType) ||
         current.skipConsent !== skipConsent || current.termsUrl !== consent?.url || current.language !== language ||
         !current.methods.includes(method) ||
@@ -704,6 +722,11 @@ const NgeniusTokenization = ({
                 back: t(language, 'BACK'),
                 processing: t(language, 'VERIFYING_PAYMENT_METHOD'),
                 invalid: t(language, 'CARD_INPUT_INVALID'),
+                cardAlreadySavedTitle: t(language, 'CARD_ALREADY_SAVED_TITLE'),
+                cardAlreadySavedMessage: t(language, 'CARD_ALREADY_SAVED_MESSAGE'),
+                cardAttemptsExhaustedTitle: t(language, 'CARD_ATTEMPTS_EXHAUSTED_TITLE'),
+                cardAttemptsExhaustedMessage: t(language, 'CARD_ATTEMPTS_EXHAUSTED_MESSAGE'),
+                acknowledge: t(language, 'ACKNOWLEDGE'),
               },
               ...(consent ? { consent: {
                 text: `${t(language, 'CONTINUING_AGREEMENT')} ${t(language, 'PAYMENT_DISCLAIMER_2')}.`,

@@ -1534,6 +1534,116 @@ it('closes on an expired native Card credential and preserves the 402 outcome on
   expect(props.onCancel).not.toHaveBeenCalled();
 });
 
+describe.each(['ios', 'android'])('Add Card outcome handling on %s', platform => {
+  let previousPlatform;
+  beforeEach(() => {
+    const { Platform } = require('react-native');
+    previousPlatform = Platform.OS;
+    Platform.OS = platform;
+    startNativeCardTokenization.mockReturnValue({
+      promise: Promise.resolve({ state: 'FAILED', result: {
+        httpStatus: 409, code: 'CARD_ATTEMPTS_EXHAUSTED',
+      } }), cancel: jest.fn(),
+    });
+  });
+  afterEach(() => { require('react-native').Platform.OS = previousPlatform; });
+
+  it('blocks Add Card for the same client/session through reopening and remounting, then permits a fresh session', async () => {
+    const client = defaultClient();
+    await open({ tokenizationClient: client });
+    await act(async () => { screen().onSelectMethod('CARD'); await flush(); });
+    expect(modal().visible).toBe(true);
+    expect(screen().methods).not.toContain('CARD');
+    expect(screen().actionsDisabled).toBe(false);
+    expect(props.onResult).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 409 }));
+    expect(props.onSelectionComplete).not.toHaveBeenCalled();
+    await act(async () => { screen().onSelectMethod('CARD'); await flush(); });
+    expect(startNativeCardTokenization).toHaveBeenCalledTimes(1);
+
+    await update({ visible: false });
+    await update({ visible: true });
+    expect(screen().methods).not.toContain('CARD');
+    await update({ visible: false });
+    act(() => tree.unmount());
+    tree = undefined;
+    await open({ tokenizationClient: client });
+    expect(screen().methods).not.toContain('CARD');
+    await update({ sessionRef: 'fresh-session' });
+    expect(screen().methods).toContain('CARD');
+  });
+
+  it('keeps saved Card selection available after the limit and returns one acknowledged completion', async () => {
+    const client = defaultClient();
+    await open({ tokenizationClient: client });
+    await act(async () => { screen().onSelectMethod('CARD'); await flush(); });
+    expect(screen().methods).not.toContain('CARD');
+    expect(props.onError).toHaveBeenCalledTimes(1);
+    await confirm();
+    expect(modal().visible).toBe(false);
+    expect(props.onResult.mock.calls.map(([result]) => result.statusCode)).toEqual([409, 200]);
+    expect(props.onSelectionComplete).toHaveBeenCalledTimes(1);
+    expect(props.onCancel).not.toHaveBeenCalled();
+  });
+
+  it('keeps the lock when the built-in client is recreated for the same backend and session', async () => {
+    const { registerCardContext } = require('../cardContext');
+    const scope = `https://lock-${platform}.test`;
+    const first = registerCardContext(defaultClient(), { scope });
+    await open({ tokenizationClient: first });
+    await act(async () => { screen().onSelectMethod('CARD'); await flush(); });
+    await update({ visible: false });
+    act(() => tree.unmount()); tree = undefined;
+    const replacement = registerCardContext(defaultClient(), { scope: scope + '/' });
+    await open({ tokenizationClient: replacement });
+    expect(screen().methods).not.toContain('CARD');
+    await update({ sessionRef: 'replacement-session' });
+    expect(screen().methods).toContain('CARD');
+  });
+
+  it('does not lock Add Card for an unrelated conflict or recoverable validation failure', async () => {
+    for (const result of [{ httpStatus: 409 }, { httpStatus: 422, code: 'CARD_ATTEMPTS_EXHAUSTED' }]) {
+      startNativeCardTokenization.mockReturnValue({ promise: Promise.resolve({ state: 'FAILED', result }), cancel: jest.fn() });
+      await open();
+      await act(async () => { screen().onSelectMethod('CARD'); await flush(); });
+      expect(screen().methods).toContain('CARD');
+      expect(modal().visible).toBe(true);
+      await update({ visible: false });
+      act(() => tree.unmount());
+      tree = undefined;
+    }
+  });
+
+  it('provides the native outcome popups with the current localized labels', async () => {
+    await open({ language: 'en' });
+    await act(async () => { screen().onSelectMethod('CARD'); await flush(); });
+    expect(startNativeCardTokenization.mock.calls[0][0].presentation.labels).toMatchObject({
+      cardAlreadySavedTitle: 'Card already saved',
+      cardAlreadySavedMessage: 'This card is already saved. Continue with this card.',
+      cardAttemptsExhaustedTitle: 'Card attempt limit reached',
+      cardAttemptsExhaustedMessage: 'You cannot add another card in this session. Choose a saved payment method or restart checkout.',
+      acknowledge: 'OK',
+    });
+  });
+
+  it('returns to selection when an existing Card response does not identify the selected token', async () => {
+    startNativeCardTokenization.mockReturnValue({ promise: Promise.resolve({
+      state: 'SUCCESS', alreadyTokenized: true, updatedTokenList: { tokens: [card, other] },
+    }), cancel: jest.fn() });
+    const client = defaultClient();
+    await open({ tokenizationClient: client });
+    await act(async () => { screen().onSelectMethod('CARD'); await flush(); });
+    expect(modal().visible).toBe(true);
+    expect(screen().status).toBe('READY');
+    expect(screen().selectedTokenRef).toBeNull();
+    expect(props.onError).not.toHaveBeenCalled();
+    expect(props.onResult).not.toHaveBeenCalled();
+    expect(client.selectToken).not.toHaveBeenCalled();
+    await act(async () => { screen().onSelectToken(other.tokenRef); await flush(); });
+    await confirm(other.tokenRef);
+    expect(props.onResult).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 200, card: { scheme: 'MASTERCARD', last4: '1234' } }));
+  });
+});
+
 describe.each(['ios', 'android'])('terminal session errors after initialization on %s', platform => {
   it.each([
     ['refresh', { status: 401 }, 402],

@@ -158,8 +158,16 @@ export const startNativeCardTokenization = ({
           const httpStatus = httpStatusOf(response);
           const code = response?.code === 'REQUEST_TIMEOUT' || [408, 504].includes(httpStatus)
             ? 'REQUEST_TIMEOUT'
-            : response?.code === 'NETWORK_ERROR' ? 'NETWORK_ERROR' : 'NATIVE_CARD_REQUEST_FAILED';
+            : response?.code === 'CARD_ATTEMPTS_EXHAUSTED' && httpStatus === 409
+              ? 'CARD_ATTEMPTS_EXHAUSTED'
+              : response?.code === 'NETWORK_ERROR' ? 'NETWORK_ERROR' : 'NATIVE_CARD_REQUEST_FAILED';
           finish(preparationFailure || failure(code, undefined, httpStatus));
+          return;
+        }
+        if (response?.alreadyTokenized === true) {
+          // The notice was acknowledged natively. Get Session identifies the
+          // existing method; never infer it from a matching scheme or last4.
+          refreshTokenList().then(outcome => finish({ ...outcome, alreadyTokenized: true }));
           return;
         }
         if (!response || Object.keys(response).length === 0) {

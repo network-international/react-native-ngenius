@@ -14,6 +14,7 @@
 		13B07FC11A68108700A75B9A /* main.m in Sources */ = {isa = PBXBuildFile; fileRef = 13B07FB71A68108700A75B9A /* main.m */; };
 		7699B88040F8A987B510C191 /* libPods-SimpleIntegration-SimpleIntegrationTests.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 19F6CBCC0A4E27FBF8BF4A61 /* libPods-SimpleIntegration-SimpleIntegrationTests.a */; };
 		81AB9BB82411601600AC10FF /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 81AB9BB72411601600AC10FF /* LaunchScreen.storyboard */; };
+		A90000000000000000000001 /* CardOutcomePopupTests.m in Sources */ = {isa = PBXBuildFile; fileRef = A90000000000000000000002 /* CardOutcomePopupTests.m */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -43,6 +44,7 @@
 		5DCACB8F33CDC322A6C60F78 /* libPods-SimpleIntegration.a */ = {isa = PBXFileReference; explicitFileType = archive.ar; includeInIndex = 0; path = "libPods-SimpleIntegration.a"; sourceTree = BUILT_PRODUCTS_DIR; };
 		81AB9BB72411601600AC10FF /* LaunchScreen.storyboard */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = file.storyboard; name = LaunchScreen.storyboard; path = SimpleIntegration/LaunchScreen.storyboard; sourceTree = "<group>"; };
 		89C6BE57DB24E9ADA2F236DE /* Pods-SimpleIntegration-SimpleIntegrationTests.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-SimpleIntegration-SimpleIntegrationTests.release.xcconfig"; path = "Target Support Files/Pods-SimpleIntegration-SimpleIntegrationTests/Pods-SimpleIntegration-SimpleIntegrationTests.release.xcconfig"; sourceTree = "<group>"; };
+		A90000000000000000000002 /* CardOutcomePopupTests.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = CardOutcomePopupTests.m; sourceTree = "<group>"; };
 		ED297162215061F000B7C4FE /* JavaScriptCore.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = JavaScriptCore.framework; path = System/Library/Frameworks/JavaScriptCore.framework; sourceTree = SDKROOT; };
 /* End PBXFileReference section */
 
@@ -70,6 +72,7 @@
 			isa = PBXGroup;
 			children = (
 				00E356F21AD99517003FC87E /* SimpleIntegrationTests.m */,
+				A90000000000000000000002 /* CardOutcomePopupTests.m */,
 				00E356F01AD99517003FC87E /* Supporting Files */,
 			);
 			path = SimpleIntegrationTests;
@@ -405,6 +408,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				00E356F31AD99517003FC87E /* SimpleIntegrationTests.m in Sources */,
+				A90000000000000000000001 /* CardOutcomePopupTests.m in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

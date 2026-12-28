@@ -44,7 +44,7 @@ static NSString *cardTestListKey;
     }
     cardTestBody = body ? [NSJSONSerialization JSONObjectWithData:body options:0 error:nil] : nil;
     NSDictionary *response;
-    if (cardTestStatus == 200) {
+    if (cardTestStatus == 201) {
         NSMutableArray *tokens = [NSMutableArray arrayWithObject:@{
             @"tokenRef": @"fixture-card", @"type": @"CARD", @"status": @"VERIFIED",
             @"cardDetails": @{ @"scheme": @"VISA", @"last4": @"1111", @"expiry": @"2099-12",
@@ -220,7 +220,7 @@ static NSString *cardTestListKey;
                 XCTAssertTrue([cardTestBody[@"card"] count] == 4);
                 XCTAssertEqualObjects(cardTestBody[@"card"][@"pan"], testPAN);
                 XCTAssertEqualObjects(cardTestBody[@"card"][@"expiry"], @"2099-12");
-                if (status == 200) {
+                if (status == 201) {
                     XCTAssertTrue([result isEqualToString:@"Response"]);
                     NSArray<NSDictionary *> *tokens = response[@"tokens"];
                     XCTAssertNil(response[@"advisedTokens"]);
@@ -328,7 +328,7 @@ static NSString *cardTestListKey;
     [self waitForExpectations:@[done] timeout:20];
     XCTAssertEqual(cardTestRequestCount, !cancel ? 1 : 0);
 }
-- (void)testNativeCardVerifiedRequestAndSafeBridgeResponse { [self runNativeCardWithStatus:200 cancel:NO usageType:@"PERMANENT" tokenCount:2]; }
+- (void)testNativeCardVerifiedRequestAndSafeBridgeResponse { [self runNativeCardWithStatus:201 cancel:NO usageType:@"PERMANENT" tokenCount:2]; }
 
 - (void)assertNativeCardShowsGroupedDigitsWithConfig:(NSDictionary *)configuration {
     XCTestExpectation *done = [self expectationWithDescription:@"Card number visibility"];
@@ -360,17 +360,17 @@ static NSString *cardTestListKey;
     [self assertNativeCardShowsGroupedDigitsWithConfig:@{}];
 }
 - (void)testNativeCardErrorDoesNotExposeResponseBody { [self runNativeCardWithStatus:401 cancel:NO usageType:@"ONCE_OFF" tokenCount:2]; }
-- (void)testNativeCardCancelClearsFieldsWithoutSubmitting { [self runNativeCardWithStatus:200 cancel:YES usageType:@"PERMANENT" tokenCount:2]; }
-- (void)testNativeCardUsesSessionTypeWithoutClientOverride { [self runNativeCardWithStatus:200 cancel:NO usageType:nil tokenCount:2]; }
-- (void)testNativeCardIgnoresLegacyUsageType { [self runNativeCardWithStatus:200 cancel:NO usageType:@"INVALID" tokenCount:2]; }
+- (void)testNativeCardCancelClearsFieldsWithoutSubmitting { [self runNativeCardWithStatus:201 cancel:YES usageType:@"PERMANENT" tokenCount:2]; }
+- (void)testNativeCardUsesSessionTypeWithoutClientOverride { [self runNativeCardWithStatus:201 cancel:NO usageType:nil tokenCount:2]; }
+- (void)testNativeCardIgnoresLegacyUsageType { [self runNativeCardWithStatus:201 cancel:NO usageType:@"INVALID" tokenCount:2]; }
 
 - (void)testNativeCardAcceptsAnUpdatedListBeyondTheOldSingleTokenLimit {
-    [self runNativeCardWithStatus:200 cancel:NO usageType:@"PERMANENT" tokenCount:460];
+    [self runNativeCardWithStatus:201 cancel:NO usageType:@"PERMANENT" tokenCount:460];
 }
 
 - (void)testNativeCardReadsTheEarlierTokensFieldWhenAdvisedTokensIsAbsent {
     cardTestListKey = @"tokens";
-    [self runNativeCardWithStatus:200 cancel:NO usageType:@"PERMANENT" tokenCount:2];
+    [self runNativeCardWithStatus:201 cancel:NO usageType:@"PERMANENT" tokenCount:2];
     cardTestListKey = nil;
 }
 

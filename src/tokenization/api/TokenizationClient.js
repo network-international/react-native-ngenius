@@ -154,6 +154,7 @@ const createTokenizationClient = options => {
       }),
   };
   return registerCardContext(client, {
+    scope: baseUrl,
     prepareRequest: async ({ outletRef, sessionRef }) => {
       // JS transports cannot receive plaintext cards. Do not bypass a caller's
       // mock/custom transport by silently submitting a native request instead.
