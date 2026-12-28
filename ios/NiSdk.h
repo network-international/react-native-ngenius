@@ -3,6 +3,6 @@
 
 @import NISdk;
 
-@interface NiSdk : NSObject <RCTBridgeModule, CardPaymentDelegate, ApplePayDelegate>
+@interface NiSdk : NSObject <RCTBridgeModule, ApplePayDelegate>
 
 @end
