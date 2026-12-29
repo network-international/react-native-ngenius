@@ -22,7 +22,6 @@ import {
 } from '@network-international/react-native-ngenius';
 
 import { CheckoutError, createCheckout, submitGooglePay } from './merchant-backend';
-import SavedCardFrame from './save-card-frame';
 
 const SAVE_CARD_KEY = 'SAVE_CARD_KEY';
 
@@ -33,22 +32,13 @@ const showCheckoutError = (err) => {
   Alert.alert(err.title, err.message, [{ text: 'OK' }], { cancelable: false });
 };
 
-const storeData = async (key, value) => {
+// Earlier versions kept a saved card here in plain text, including its reusable payment token.
+// Delete it without reading it. If that fails, the next launch tries again.
+const removeLegacySavedCard = async () => {
   try {
-    const jsonValue = JSON.stringify(value);
-    await AsyncStorage.setItem(key, jsonValue);
-    return 1;
-  } catch (e) {
-    return 0;
-  }
-};
-
-const getStoredData = async (key) => {
-  try {
-    const jsonValue = await AsyncStorage.getItem(key);
-    return jsonValue != null ? JSON.parse(jsonValue) : null;
-  } catch (e) {
-    return null;
+    await AsyncStorage.removeItem(SAVE_CARD_KEY);
+  } catch (err) {
+    console.log('[Saved card cleanup error]', { name: err?.name ?? 'Error' });
   }
 };
 
@@ -59,8 +49,6 @@ const App = () => {
   const [showWallet, setShowWallet] = useState(false);
   const [showGooglePay, setShowGooglePay] = useState(false);
   const [showAmount, setShowAmount] = useState(true);
-  const [shouldSaveCard, setShouldSaveCard] = useState(false);
-  const [savedCard, setSavedCard] = useState(null);
 
   useEffect(() => {
     configureSDK({
@@ -69,16 +57,8 @@ const App = () => {
     });
   }, [isEnglish, showAmount]);
 
-  const fetchOnAppBoot = async () => {
-    const savedCardDetailsFromStorage = await getStoredData(SAVE_CARD_KEY);
-    if (savedCardDetailsFromStorage !== null) {
-      setSavedCard(savedCardDetailsFromStorage);
-      setShouldSaveCard(true);
-    }
-  };
-
   useEffect(() => {
-    fetchOnAppBoot();
+    removeLegacySavedCard();
   }, []);
 
   // Use this effect to get the status of Samsung Pay, Apple Pay, and Google Pay availability
@@ -111,9 +91,6 @@ const App = () => {
   const onClickPay = async () => {
     try {
       setCreatingOrder(true);
-      if (savedCard !== null) {
-        throw new CheckoutError('SAVED_CARD_UNAVAILABLE');
-      }
       const { order } = await createCheckout(SAMPLE_PRODUCT_ID);
       await initiateCardPayment(order);
 
@@ -254,16 +231,6 @@ const App = () => {
     });
   };
 
-  const toggleSaveCard = () => {
-    if (!shouldSaveCard) {
-      showCheckoutError(new CheckoutError('SAVE_CARD_UNAVAILABLE'));
-      return;
-    }
-    setSavedCard(null);
-    storeData(SAVE_CARD_KEY, null);
-    setShouldSaveCard(false);
-  };
-
   const walletStartMessage = useMemo(() => {
     if (Platform.OS === 'android') {
       return 'Starting Wallet Payment...';
@@ -276,7 +243,6 @@ const App = () => {
       <Text style={styles.welcome} testID="Label">
         NGenius React native SDK
       </Text>
-      {savedCard && <SavedCardFrame cardDetails={savedCard} />}
       <TouchableHighlight
         disabled={creatingOrder}
         style={StyleSheet.compose(styles.button, disabledStyle)}
@@ -304,15 +270,9 @@ const App = () => {
           <Text style={styles.buttonLabel}>Pay 1 AED using Google Pay</Text>
         </TouchableHighlight>
       )}
-      <Text style={{ paddingVertical: 20 }}>
-        {shouldSaveCard ? 'Saving card' : 'Not saving card'}
+      <Text style={styles.savedCardsNotice}>
+        Saved cards are unavailable until a merchant backend is connected.
       </Text>
-      <Switch
-        trackColor={{ false: '#808080', true: '#000000' }}
-        thumbColor={shouldSaveCard ? '#FFFFFF' : '#FFFFFF'}
-        onValueChange={toggleSaveCard}
-        value={shouldSaveCard}
-      />
       {Platform.OS === 'ios' && (
         <>
           <Text style={{ paddingVertical: 20 }}>
@@ -380,6 +340,11 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     borderRadius: 5,
     marginVertical: 20,
+  },
+  savedCardsNotice: {
+    width: '80%',
+    textAlign: 'center',
+    paddingVertical: 20,
   },
   loader: {
     marginVertical: 0,

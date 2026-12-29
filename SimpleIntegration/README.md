@@ -39,8 +39,7 @@ SimpleIntegration/
 ├── src/
 │   ├── app.js              # Main application component
 │   ├── backend-config.js   # Client-safe settings
-│   ├── merchant-backend.js # Calls to your merchant backend
-│   └── save-card-frame.js  # Card saving functionality
+│   └── merchant-backend.js # Calls to your merchant backend
 ├── android/                # Android native code
 ├── start-android.sh        # Android quick start script
 ├── BACKEND.md              # Merchant backend contract
