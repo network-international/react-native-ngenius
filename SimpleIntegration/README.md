@@ -65,6 +65,32 @@ npm start
 npm run android
 ```
 
+### Build a signed Android release
+
+Debug builds use the shared debug keystore and need no setup. Release APKs and AABs need a separate release or upload key. If the app already has an established release or upload key, keep using it.
+
+Set these Gradle properties:
+
+- `SIMPLE_INTEGRATION_RELEASE_STORE_FILE` (absolute path to the keystore)
+- `SIMPLE_INTEGRATION_RELEASE_STORE_PASSWORD`
+- `SIMPLE_INTEGRATION_RELEASE_KEY_ALIAS`
+- `SIMPLE_INTEGRATION_RELEASE_KEY_PASSWORD`
+
+Locally, put them in `~/.gradle/gradle.properties`. In CI, pass each secret as an environment variable named `ORG_GRADLE_PROJECT_<property>`. Never commit the keystore or the values, and do not add them to `android/gradle.properties`, which is in Git.
+
+```bash
+cd android
+./gradlew :app:assembleRelease   # APK
+./gradlew :app:bundleRelease     # AAB
+```
+
+Any task that packages a release, including `assemble` and `build`, stops with an error if a value is missing. Before publishing, compare the certificate with the expected one:
+
+```bash
+apksigner verify --print-certs app/build/outputs/apk/release/app-release.apk
+keytool -printcert -jarfile app/build/outputs/bundle/release/app-release.aab
+```
+
 ## Features
 
 This demo app demonstrates:

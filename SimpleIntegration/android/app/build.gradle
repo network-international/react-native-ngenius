@@ -129,6 +129,20 @@ def reactNativeArchitectures() {
     return value ? value.split(",") : ["armeabi-v7a", "x86", "x86_64", "arm64-v8a"]
 }
 
+/**
+ * Release signing. The values come from Gradle properties outside this repository; see README.md.
+ * Blank values count as missing, because CI passes an unset secret as an empty string.
+ */
+def releaseSigning = [
+    storeFile: "SIMPLE_INTEGRATION_RELEASE_STORE_FILE",
+    storePassword: "SIMPLE_INTEGRATION_RELEASE_STORE_PASSWORD",
+    keyAlias: "SIMPLE_INTEGRATION_RELEASE_KEY_ALIAS",
+    keyPassword: "SIMPLE_INTEGRATION_RELEASE_KEY_PASSWORD",
+].collectEntries { field, property ->
+    def value = findProperty(property)?.toString()
+    [field, [property: property, value: value?.trim() ? value : null]]
+}
+
 android {
     ndkVersion rootProject.ext.ndkVersion
 
@@ -217,15 +231,19 @@ android {
             keyAlias 'androiddebugkey'
             keyPassword 'android'
         }
+        release {
+            storeFile = releaseSigning.storeFile.value ? file(releaseSigning.storeFile.value) : null
+            storePassword = releaseSigning.storePassword.value
+            keyAlias = releaseSigning.keyAlias.value
+            keyPassword = releaseSigning.keyPassword.value
+        }
     }
     buildTypes {
         debug {
             signingConfig signingConfigs.debug
         }
         release {
-            // Caution! In production, you need to generate your own keystore file.
-            // see https://reactnative.dev/docs/signed-apk-android.
-            signingConfig signingConfigs.debug
+            signingConfig signingConfigs.release
             minifyEnabled enableProguardInReleaseBuilds
             proguardFiles getDefaultProguardFile("proguard-android.txt"), "proguard-rules.pro"
         }
@@ -245,6 +263,28 @@ android {
             }
 
         }
+    }
+}
+
+// Stop before anything is built if a release APK or AAB cannot be signed with the release key.
+// The Android plugin alone fails only at the end of the build, and for an AAB without a reason.
+gradle.taskGraph.whenReady { graph ->
+    def packagesRelease = graph.allTasks.any {
+        it.project == project && it.name in ["packageRelease", "packageReleaseBundle"]
+    }
+    if (!packagesRelease) {
+        return
+    }
+    def missing = releaseSigning.values().findAll { !it.value }.collect { it.property }
+    if (missing) {
+        throw new GradleException("Release signing is not configured. Missing: ${missing.join(', ')}. See SimpleIntegration/README.md.")
+    }
+    def releaseConfig = android.signingConfigs.release
+    if (!releaseConfig.storeFile.isFile()) {
+        throw new GradleException("Release signing: SIMPLE_INTEGRATION_RELEASE_STORE_FILE does not point to a file.")
+    }
+    if (releaseConfig.keyAlias.equalsIgnoreCase(android.signingConfigs.debug.keyAlias)) {
+        throw new GradleException("Release signing: the debug key cannot sign a release build.")
     }
 }
 
