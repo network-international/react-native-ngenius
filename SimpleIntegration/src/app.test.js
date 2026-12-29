@@ -27,10 +27,10 @@ jest.mock('@react-native-async-storage/async-storage', () => ({
 
 jest.mock('@network-international/react-native-ngenius', () => ({
   configureSDK: jest.fn(),
-  initiateCardPayment: jest.fn(async () => undefined),
-  initiateSamsungPay: jest.fn(async () => undefined),
-  initiateApplePay: jest.fn(async () => undefined),
-  initiateGooglePay: jest.fn(async () => ({ token: 'google-pay-token' })),
+  initiateCardPayment: jest.fn(async () => ({ status: 'Success' })),
+  initiateSamsungPay: jest.fn(async () => ({ status: 'Success' })),
+  initiateApplePay: jest.fn(async () => ({ status: 'Success' })),
+  initiateGooglePay: jest.fn(async () => ({ status: 'Success', token: 'google-pay-token' })),
   isApplePaySupported: jest.fn(async () => true),
   isSamsungPaySupported: jest.fn(async () => true),
   isGooglePaySupported: jest.fn(async () => true),
@@ -53,6 +53,17 @@ const CARD = 'Pay 1 AED using Card';
 const APPLE_PAY = 'Pay 1 AED using Apple Pay';
 const SAMSUNG_PAY = 'Pay 1 AED using Samsung Pay';
 const GOOGLE_PAY_LABEL = 'Pay 1 AED using Google Pay';
+
+const SUBMITTED = ['Payment submitted', 'Awaiting confirmation'];
+const PAYMENT_METHODS = [
+  ['ios', CARD, 'initiateCardPayment'],
+  ['android', CARD, 'initiateCardPayment'],
+  ['ios', APPLE_PAY, 'initiateApplePay'],
+  ['android', SAMSUNG_PAY, 'initiateSamsungPay'],
+  ['android', GOOGLE_PAY_LABEL, 'initiateGooglePay'],
+];
+// Google Pay hands over a token only; every other method sends the payment from inside the SDK.
+const SDK_PAYMENT_METHODS = PAYMENT_METHODS.filter(([, label]) => label !== GOOGLE_PAY_LABEL);
 
 const httpError = (status, data) => Object.assign(new Error(`Request failed with status code ${status}`), {
   name: 'AxiosError',
@@ -93,19 +104,18 @@ describe('sample app payments', () => {
     logSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
   });
 
+  const alerts = () => alertSpy.mock.calls.map(([title, message]) => [title, message]);
+
   afterEach(() => {
+    const shown = JSON.stringify(alerts());
     Platform.OS = originalOS;
     alertSpy.mockRestore();
     logSpy.mockRestore();
+    // No backend can confirm a payment yet, so no test may ever see one reported as paid.
+    expect(shown).not.toMatch(/success|\bpaid\b/i);
   });
 
-  it.each([
-    ['ios', CARD, 'initiateCardPayment'],
-    ['android', CARD, 'initiateCardPayment'],
-    ['ios', APPLE_PAY, 'initiateApplePay'],
-    ['android', SAMSUNG_PAY, 'initiateSamsungPay'],
-    ['android', GOOGLE_PAY_LABEL, 'initiateGooglePay'],
-  ])('%s: "%s" gets its order from the merchant backend', async (os, label, method) => {
+  it.each(PAYMENT_METHODS)('%s: "%s" gets its order from the merchant backend', async (os, label, method) => {
     await press(await renderApp(os), label);
 
     const [url, body, config] = axios.post.mock.calls[0];
@@ -116,9 +126,71 @@ describe('sample app payments', () => {
     expect(sdk[method].mock.calls[0][0]).toEqual(ORDER);
   });
 
-  it('shows the success alert when the card payment completes', async () => {
-    await press(await renderApp('ios'), CARD);
-    expect(alertSpy.mock.calls.map(([title]) => title)).toEqual(['Success']);
+  describe('payment result (DC-3997)', () => {
+    it.each(PAYMENT_METHODS)('%s: "%s" awaits confirmation after the SDK succeeds', async (os, label) => {
+      await press(await renderApp(os), label);
+      expect(alerts()).toEqual([SUBMITTED]);
+    });
+
+    it.each([200, 202])('Google Pay awaits confirmation when the backend answers HTTP %i', async (status) => {
+      axios.post.mockResolvedValueOnce({ data: { order: ORDER, googlePay: GOOGLE_PAY } })
+        .mockResolvedValueOnce({ status, data: { state: 'CAPTURED' } });
+      await press(await renderApp('android'), GOOGLE_PAY_LABEL);
+      expect(alerts()).toEqual([SUBMITTED]);
+    });
+
+    it.each(PAYMENT_METHODS)('%s: "%s" shows a cancelled payment', async (os, label, method) => {
+      sdk[method].mockRejectedValueOnce({ status: 'Aborted' });
+      await press(await renderApp(os), label);
+      expect(alerts()).toEqual([['Payment cancelled', 'The payment was closed before it was completed.']]);
+      expect(axios.post).toHaveBeenCalledTimes(1);
+    });
+
+    // The SDK reports a decline and a lost response with the same status.
+    it.each(SDK_PAYMENT_METHODS)('%s: "%s" shows a failed payment without inviting a retry', async (os, label, method) => {
+      sdk[method].mockRejectedValueOnce({ status: 'Failed', error: 'gateway detail' });
+      await press(await renderApp(os), label);
+      expect(alerts()).toEqual([['Payment failed', expect.stringContaining('check the order before trying again')]]);
+      expect(JSON.stringify([alertSpy.mock.calls, logSpy.mock.calls])).not.toContain('gateway detail');
+    });
+
+    it.each(SDK_PAYMENT_METHODS)('%s: "%s" does not guess an unknown result', async (os, label, method) => {
+      const root = await renderApp(os);
+      const results = [{ status: 'PostAuthReview' }, { status: 'PartiallyAuthorised' }, {}, undefined, new Error('timeout')];
+      for (const result of results) {
+        sdk[method].mockRejectedValueOnce(result);
+        await press(root, label);
+      }
+      expect(alerts().map(([title]) => title)).toEqual(results.map(() => 'Payment not confirmed'));
+    });
+
+    it.each(['PaymentFailed', 'Error', 'Not Supported'])('shows that nothing was sent when the SDK refuses with "%s"', async (status) => {
+      sdk.initiateCardPayment.mockRejectedValueOnce({ status });
+      await press(await renderApp('ios'), CARD);
+      expect(alerts()).toEqual([['Payment not started', 'The payment could not be started. Nothing was charged.']]);
+    });
+
+    it.each([
+      ['fails', () => Promise.reject({ status: 'Failed', error: 'google detail' })],
+      ['returns no token', () => Promise.resolve({ status: 'Success' })],
+    ])('sends nothing when Google Pay %s', async (_name, result) => {
+      sdk.initiateGooglePay.mockImplementationOnce(result);
+      await press(await renderApp('android'), GOOGLE_PAY_LABEL);
+      expect(alerts().map(([title]) => title)).toEqual(['Payment not started']);
+      expect(axios.post).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      ['a timeout', new Error('timeout')], ['HTTP 504', httpError(504)],
+    ])('Google Pay is not confirmed after %s, and the token is not sent again', async (_name, error) => {
+      axios.post.mockResolvedValueOnce({ data: { order: ORDER, googlePay: GOOGLE_PAY } }).mockRejectedValueOnce(error);
+      await press(await renderApp('android'), GOOGLE_PAY_LABEL);
+      expect(alerts()).toEqual([
+        ['Payment not confirmed', 'The payment may have been taken. Check the order before trying again.'],
+      ]);
+      expect(axios.post).toHaveBeenCalledTimes(2);
+      expect(sdk.initiateGooglePay).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('sends the Google Pay token to the backend, using the settings it returned', async () => {
@@ -129,13 +201,6 @@ describe('sample app payments', () => {
     expect(axios.post.mock.calls[1].slice(0, 2)).toEqual([
       'https://shop.example.invalid/checkout/order-1/google-pay', { token: 'google-pay-token' },
     ]);
-  });
-
-  it('does not report a Google Pay payment as failed when its result is unknown', async () => {
-    axios.post.mockResolvedValueOnce({ data: { order: ORDER, googlePay: GOOGLE_PAY } })
-      .mockRejectedValueOnce(new Error('timeout'));
-    await press(await renderApp('android'), GOOGLE_PAY_LABEL);
-    expect(alertSpy.mock.calls.map(([title]) => title)).toEqual(['Payment not confirmed']);
   });
 
   it('stops Google Pay when the backend returns no settings for it', async () => {
@@ -256,7 +321,7 @@ describe('sample app payments', () => {
     await press(await renderApp('ios'), CARD);
 
     expect(alertSpy.mock.calls.map(([title, message]) => [title, message])).toEqual([
-      ['Error', 'Payment was not successful. Please try again.'],
+      ['Payment not confirmed', 'The payment may have been taken. Check the order before trying again.'],
     ]);
     expect(logSpy).toHaveBeenCalledWith('[Payment error]', { name: 'AxiosError', status: 500 });
     expect(JSON.stringify([alertSpy.mock.calls, logSpy.mock.calls])).not.toContain('tok_abc123');

@@ -41,7 +41,7 @@ Return the gateway's order fields unchanged, but leave out any `savedCard.cardTo
 
 Request: `{ "token": "<Google Pay token>" }`
 
-The backend checks that the order belongs to this shopper, then submits the token to the order's `payment:google_pay` link. It must not submit twice for the same order. Any 2xx response means the gateway accepted the request.
+The backend checks that the order belongs to this shopper, then submits the token to the order's `payment:google_pay` link. It must not submit twice for the same order. Any 2xx response, such as `200` or `202`, means the gateway accepted the request, not that the payment is complete. The app then shows "Payment submitted" / "Awaiting confirmation".
 
 ### Errors
 
@@ -57,9 +57,41 @@ Do not put gateway responses or credentials in error bodies or server logs.
 | Ticket | Operation | Why |
 | --- | --- | --- |
 | DC-3996 | Saved cards | See [Saved cards](#saved-cards). |
-| DC-3997 | Get the verified payment status of an order | Read-only. Order and payment references, state, amount, captured amount and currency. |
+| DC-3997 | Payment status | See [Payment status](#payment-status). |
 
-Until then the sample's success messages still rely on the SDK result.
+## Payment status
+
+**Status: proposed. The app does not call this yet.** Until it is agreed and implemented, the app never shows a payment as paid.
+
+| Result in the app | Message |
+| --- | --- |
+| The SDK reports `Success` (including after 3DS), or `/google-pay` returns 2xx | "Payment submitted" / "Awaiting confirmation" |
+| The shopper closes the payment (`Aborted`) | "Payment cancelled" |
+| The SDK reports `Failed` | "Payment failed". The SDK uses the same status for a decline and for a lost response, so the message asks to check the order first. |
+| Nothing was sent to the gateway | "Payment not started" |
+| Timeout after sending, or an unknown result | "Payment not confirmed" |
+
+### `GET /checkout/{orderReference}/payments/{paymentReference}`
+
+Reads the result of one payment attempt. It never creates, submits or repeats a payment, so it is safe to call again. `paymentReference` identifies the attempt in `order._embedded.payment[]`: its `reference`, or the last part of its `_id` (`urn:payment:...`). `/checkout` will need to return that entry for every order.
+
+The backend:
+
+1. Checks that the order belongs to this shopper and that the attempt belongs to the order.
+2. [Reads the order from the gateway](https://docs.ngenius-payments.com/reference/retrieve-order-status), or uses a verified [webhook](https://docs.ngenius-payments.com/reference/consuming-web-hooks).
+3. Compares the outlet, references, `action`, amount and currency with its own record of the order.
+4. Returns `orderReference`, `paymentReference`, `action`, `amount`, `capturedAmount`, `currencyCode` and one `outcome`. Amounts are in minor units.
+
+| `outcome` | When | What the app may show |
+| --- | --- | --- |
+| `PAID` | The full order amount is captured: `PURCHASED` for a `PURCHASE` order, `CAPTURED` for a `SALE` order or an `AUTH` order captured later | Paid |
+| `AUTHORISED` | An `AUTH` order is `AUTHORISED` and not captured yet | Authorised, not paid |
+| `PARTIALLY_CAPTURED` | Less than the order amount is captured | Partly paid, with the captured amount |
+| `PENDING` | The attempt is still in progress: `STARTED`, `AWAIT_3DS`, under review, or a `SALE` order that is `AUTHORISED` but not captured | Awaiting confirmation |
+| `FAILED` | The gateway reports the attempt as `FAILED` | Payment failed |
+| `UNKNOWN` | Any other state, or any mismatch in step 3 | Payment not confirmed |
+
+The app must treat a timeout, an `outcome` it does not know, or a response for another order or attempt as not confirmed. It may repeat this request a limited number of times, but must not submit the payment again to find out its result.
 
 ## Saved cards
 

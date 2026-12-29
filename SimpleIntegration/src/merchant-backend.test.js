@@ -56,6 +56,13 @@ describe('createCheckout', () => {
     expect(axios.post).not.toHaveBeenCalled();
   });
 
+  it('sends nothing when the session lookup fails', async () => {
+    backendConfig.getShopperSession.mockRejectedValue(new Error('sign-in detail'));
+    expect(await failure(createCheckout('product'))).toMatchObject({ code: 'NO_SESSION' });
+    expect(await failure(submitGooglePay('order-1', 'token'))).toMatchObject({ code: 'NO_SESSION' });
+    expect(axios.post).not.toHaveBeenCalled();
+  });
+
   it.each([
     [401, 'SESSION_REJECTED'], [403, 'SESSION_REJECTED'], [400, 'UNAVAILABLE'], [502, 'UNAVAILABLE'], [undefined, 'UNAVAILABLE'],
   ])('maps HTTP %p to %s without keeping the request or the response', async (status, code) => {
