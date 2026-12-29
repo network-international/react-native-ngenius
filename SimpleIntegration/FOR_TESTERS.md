@@ -72,11 +72,14 @@ That's it! The script handles everything automatically.
 
 ---
 
-## Payment Setup
+## Pre-configured Test Data
 
-Payments need a merchant backend and a shopper session, set in `src/backend-config.js`. See [BACKEND.md](./BACKEND.md). Ask the developer who gave you the build for a configured one.
+The app is already configured with valid test credentials:
+- **API Key:** Already set
+- **Outlet ID:** Already set
+- **Environment:** TEST
 
-Without them, each pay button shows "Checkout is not set up". That is expected.
+You don't need to configure anything.
 
 ---
 

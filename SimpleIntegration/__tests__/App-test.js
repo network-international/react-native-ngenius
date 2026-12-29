@@ -22,9 +22,21 @@ jest.mock('@network-international/react-native-ngenius', () => ({
   isApplePaySupported: jest.fn(async () => false),
   isSamsungPaySupported: jest.fn(async () => false),
   isGooglePaySupported: jest.fn(async () => false),
+  executeThreeDSTwo: jest.fn(async () => undefined),
 }));
 
-jest.mock('axios', () => ({ post: jest.fn() }));
+jest.mock('../src/ngenius-apis', () => ({
+  createToken: jest.fn(async () => 'token'),
+  createOrder: jest.fn(async () => ({ reference: 'ref-1' })),
+  getOrder: jest.fn(async () => ({})),
+  makePayment: jest.fn(async () => ({})),
+  getGooglePayConfig: jest.fn(async () => ({})),
+  acceptGooglePay: jest.fn(async () => ({})),
+}));
+
+jest.mock('../src/config', () => ({
+  PAYPAGE_API_URL: 'https://paypage.example.invalid',
+}), { virtual: true });
 
 describe('SimpleIntegration app smoke test', () => {
   it('renders the title and the card payment button', async () => {

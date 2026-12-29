@@ -66,10 +66,13 @@ const stripWalletMethods = (value) => {
   return value;
 };
 
+// The card page and 3DS report only a status; `error` is present when the request was refused.
+const paymentFailure = (status, error) => (error ? { status, error } : { status });
+
 const initiateCardPayment = (rawOrder) => {
   const order = stripWalletMethods(rawOrder);
   return new Promise((resolve, reject) => {
-    return NiSdk.initiateCardPaymentUI(order, (status) => {
+    return NiSdk.initiateCardPaymentUI(order, (status, error) => {
       switch (status) {
         case "Success":
           resolve({ status });
@@ -77,7 +80,7 @@ const initiateCardPayment = (rawOrder) => {
         case "Failed":
         case "Aborted":
         default:
-          reject({ status });
+          reject(paymentFailure(status, error));
       }
     });
   });
@@ -334,7 +337,7 @@ const configureSDK = (config) => {
 
 const executeThreeDSTwo = (paymentResponse) => {
   return new Promise((resolve, reject) => {
-    return NiSdk.executeThreeDSTwo(paymentResponse, (status) => {
+    return NiSdk.executeThreeDSTwo(paymentResponse, (status, error) => {
       switch (status) {
         case "Success":
           resolve({ status });
@@ -342,7 +345,7 @@ const executeThreeDSTwo = (paymentResponse) => {
         case "Failed":
         case "Aborted":
         default:
-          reject({ status });
+          reject(paymentFailure(status, error));
       }
     });
   })

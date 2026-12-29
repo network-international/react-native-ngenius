@@ -12,11 +12,21 @@ export interface NGeniusOrder {
   [key: string]: unknown;
 }
 
-/** Status reported by the native SDK. Only `"Success"` means the payment succeeded. */
+/**
+ * Status reported by the native SDK. Only `"Success"` means the payment succeeded.
+ *
+ * `"Busy"` means the request was refused because another payment is still in progress. It says
+ * nothing about that payment, which settles its own promise.
+ *
+ * iOS also reports `"InvalidRequest"`, `"PostAuthReview"`, `"PartiallyAuthorised"`,
+ * `"PartialAuthDeclined"` and `"PartialAuthDeclineFailed"`. Funds may be held after these, so
+ * check the order on your backend before offering a retry.
+ */
 export type PaymentStatus =
   | 'Success'
   | 'Failed'
   | 'Aborted'
+  | 'Busy'
   | 'PaymentFailed'
   | 'Error'
   | 'Not Supported'
@@ -29,7 +39,8 @@ export interface PaymentSuccess {
 
 /**
  * Rejection value of every `initiate…` call (anything other than `"Success"`).
- * `error` is set by the wallet calls and by argument validation, not by the card page.
+ * `error` is set by the wallet calls, by argument validation and when the status is `"Busy"`,
+ * not by the card page.
  */
 export interface PaymentFailure {
   status: PaymentStatus;
